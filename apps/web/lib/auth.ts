@@ -5,6 +5,7 @@ import GithubProvider from "next-auth/providers/github";
 import { PrismaAdapter } from "@next-auth/prisma-adapter";
 import { prisma } from "@repo/db";
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
 
 export const authOptions: NextAuthOptions = {
   adapter: PrismaAdapter(prisma),
@@ -67,15 +68,40 @@ export const authOptions: NextAuthOptions = {
       if (user) {
         token.id = user.id;
       }
+
+      const userId = (token.id || token.sub) as string | undefined;
+      const now = Date.now();
+      const needsApiToken =
+        !token.apiToken ||
+        !token.apiTokenExp ||
+        now > Number(token.apiTokenExp) - 24 * 60 * 60 * 1000;
+
+      if (userId && needsApiToken) {
+        try {
+          const apiToken = crypto.randomBytes(32).toString("hex");
+          const expiresAt = new Date(now + 7 * 24 * 60 * 60 * 1000);
+          await prisma.session.create({
+            data: {
+              sessionToken: apiToken,
+              userId,
+              expires: expiresAt,
+            },
+          });
+          token.apiToken = apiToken;
+          token.apiTokenExp = expiresAt.getTime();
+        } catch (err) {
+          console.error("[NextAuth API Token Mint Error]:", err);
+        }
+      }
+
       return token;
     },
     async session({ session, token }) {
-      console.log("[NextAuth] Session callback token:", token);
-      console.log("[NextAuth] Session callback original session:", session);
       if (token && session.user) {
         const userId = token.id || token.sub;
         // @ts-expect-error adding custom id to session
         session.user.id = userId;
+        session.apiToken = (token.apiToken as string | undefined) || undefined;
 
         if (userId) {
           const dbUser = await prisma.user.findUnique({
@@ -88,7 +114,7 @@ export const authOptions: NextAuthOptions = {
             },
           });
           session.user.emailVerified = dbUser?.emailVerified || null;
-          session.user.plan = dbUser?.plan || 'STARTER';
+          session.user.plan = dbUser?.plan || "STARTER";
           session.user.dayCutoffHour = dbUser?.dayCutoffHour ?? 0;
           session.user.hasCompletedOnboarding = Boolean(dbUser?.hasCompletedOnboarding);
         }

@@ -1,9 +1,9 @@
-import { IsNotEmpty, IsString } from "class-validator";
+import { IsNotEmpty, IsOptional, IsString } from "class-validator";
 
 export class RecoverStreakDto {
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  userId!: string;
+  userId?: string;
 
   @IsNotEmpty()
   @IsString()
@@ -13,4 +13,3 @@ export class RecoverStreakDto {
   @IsString()
   missedDate!: string;
 }
-

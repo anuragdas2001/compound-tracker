@@ -1,21 +1,30 @@
 import { Archive, Award, BarChart3, Settings, Zap } from "lucide-react";
 
-export const fontDisplay = { fontFamily: "'Fraunces', ui-serif, Georgia, serif" };
-export const fontMono = { fontFamily: "'JetBrains Mono', ui-monospace, monospace" };
+export const fontDisplay = {
+  fontFamily: "var(--font-display), ui-sans-serif, system-ui, sans-serif",
+  letterSpacing: "-0.025em",
+};
+export const fontMono = {
+  fontFamily: "var(--font-mono), ui-monospace, monospace",
+};
 
 export const C = {
   bg: "var(--c-bg)",
   surface: "var(--c-surface)",
   surfaceSoft: "var(--c-surface-soft)",
+  inset: "var(--c-inset)",
   border: "var(--c-border)",
+  borderStrong: "var(--c-border-strong)",
   borderHover: "var(--c-border-hover)",
   primary: "var(--c-primary)",
+  accentText: "var(--c-accent-text)",
   light: "var(--c-light)",
   pale: "var(--c-pale)",
   deep: "var(--c-deep)",
   deeper: "var(--c-deeper)",
   text: "var(--c-text)",
   muted: "var(--c-muted)",
+  faint: "var(--c-faint)",
   danger: "var(--c-danger, #ef4444)",
 };
 

@@ -17,8 +17,8 @@ import {
   Check
 } from 'lucide-react';
 
-const fontDisplay = { fontFamily: "'Fraunces', ui-serif, Georgia, serif" };
-const fontMono = { fontFamily: "'JetBrains Mono', ui-monospace, monospace" };
+const fontDisplay = { fontFamily: "var(--font-display), ui-sans-serif, system-ui, sans-serif", letterSpacing: "-0.025em" };
+const fontMono = { fontFamily: "var(--font-mono), ui-monospace, monospace" };
 
 const PRICING_TIERS = [
   {
@@ -245,36 +245,17 @@ export default function PricingPage() {
   };
 
   return (
-    <main
-      className="min-h-screen text-[var(--c-text)] pb-32 relative overflow-hidden"
-      style={{
-        backgroundColor: 'var(--c-bg)',
-      }}
-    >
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,400..600&family=JetBrains+Mono:wght@400;500&display=swap"
-      />
-      
-      {/* Background Ambience */}
-      <div className="absolute inset-0 pointer-events-none z-0">
-        <div className="absolute inset-0" style={{
-          backgroundImage: 'linear-gradient(var(--c-grid) 1px, transparent 1px), linear-gradient(90deg, var(--c-grid) 1px, transparent 1px)',
-          backgroundSize: '40px 40px',
-        }} />
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[500px] rounded-full bg-[var(--c-primary)] opacity-[0.05] blur-[150px]" />
-      </div>
-
-      <div className="mx-auto max-w-6xl px-6 pt-20 relative z-10">
+    <main className="min-h-screen text-[var(--c-text)] pb-28 relative overflow-hidden">
+      <div className="mx-auto max-w-6xl px-6 pt-16 relative z-10">
         
         {/* Header Section */}
         <div className="text-center max-w-2xl mx-auto mb-16">
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--c-primary)]/10 text-[var(--c-primary)] border border-[var(--c-primary)]/20 text-sm font-bold tracking-wide uppercase mb-6 shadow-[0_0_20px_rgba(34,197,94,0.1)]">
+          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#3ae484]/10 text-[var(--c-accent-text)] border border-[#3ae484]/25 text-sm font-bold tracking-wide uppercase mb-6 shadow-[0_0_20px_rgba(58,228,132,0.1)]">
             <Sparkles size={16} />
-            Level Up Your Life
+            <span className="app-gradient-text">Level Up Your Life</span>
           </div>
           <h1 className="text-5xl sm:text-6xl font-bold text-[var(--c-text)] tracking-tight drop-shadow-sm mb-6" style={fontDisplay}>
-            Invest in your <span className="text-transparent bg-clip-text bg-gradient-to-r from-[var(--c-primary)] to-[#4ADE80]">consistency.</span>
+            Invest in your <span className="app-gradient-text">consistency.</span>
           </h1>
           <p className="text-xl text-[var(--c-muted)] font-medium leading-relaxed">
             Join thousands of others building unstoppable habits with Razorpay-powered instant activation.
@@ -288,7 +269,7 @@ export default function PricingPage() {
               className="relative w-16 h-8 rounded-full bg-[var(--c-surface-soft)] border border-[var(--c-border)] transition-colors focus:outline-none"
             >
               <div 
-                className={`absolute top-1 bottom-1 w-6 bg-[var(--c-primary)] rounded-full shadow-sm transition-all duration-500 ease-out ${isYearly ? 'left-[calc(100%-1.75rem)]' : 'left-1'}`}
+                className={`app-gradient-btn absolute top-1 bottom-1 w-6 rounded-full shadow-sm transition-all duration-500 ease-out ${isYearly ? 'left-[calc(100%-1.75rem)]' : 'left-1'}`}
               />
             </button>
             <span className={`text-sm font-semibold flex items-center gap-2 transition-colors duration-300 ${isYearly ? 'text-[var(--c-text)]' : 'text-[var(--c-muted)]'}`}>
@@ -309,22 +290,17 @@ export default function PricingPage() {
             return (
               <div 
                 key={tier.id} 
-                className={`relative rounded-[32px] transition-all duration-500 flex flex-col ${
+                className={`relative rounded-[28px] transition-all duration-300 flex flex-col ${
                   isPro 
-                    ? 'border-2 border-[var(--c-primary)] bg-[var(--c-surface)] shadow-[0_20px_50px_rgba(34,197,94,0.15)] md:-translate-y-4 md:scale-105 z-10'
-                    : 'border border-[var(--c-border)]/60 bg-[var(--c-surface-soft)]/50 hover:bg-[var(--c-surface)] hover:border-[var(--c-border)]'
+                    ? 'app-spotlight border-[#3ae484]/55 md:-translate-y-3 z-10'
+                    : 'app-tile'
                 }`}
               >
                 {/* Popular Badge */}
                 {isPro && (
-                  <div className="absolute -top-4 left-1/2 -translate-x-1/2 bg-gradient-to-r from-[var(--c-primary)] to-[#4ADE80] text-[var(--c-bg)] text-xs font-bold uppercase tracking-widest px-4 py-1.5 rounded-full shadow-lg whitespace-nowrap z-20">
+                  <div className="app-mono app-gradient-btn absolute -top-3.5 left-1/2 -translate-x-1/2 border border-[#3ae484]/60 text-[#07140c] text-[11px] font-bold uppercase tracking-widest px-4 py-1 rounded-full shadow-md whitespace-nowrap z-20">
                     Most Popular
                   </div>
-                )}
-                
-                {/* Glow effect for Pro */}
-                {isPro && (
-                  <div className="absolute inset-0 bg-gradient-to-b from-[var(--c-primary)]/5 to-transparent rounded-[32px] pointer-events-none" />
                 )}
 
                 <div className="p-8 pb-0">
@@ -337,8 +313,8 @@ export default function PricingPage() {
                     </div>
 
                     {isCurrent && (
-                      <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[var(--c-primary)]/20 text-[var(--c-primary)] border border-[var(--c-primary)]/30 flex items-center gap-1">
-                        <Check size={12} /> Active Plan
+                      <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#3ae484]/15 text-[var(--c-accent-text)] border border-[#3ae484]/35 flex items-center gap-1">
+                        <Check size={12} /> <span className="app-gradient-text">Active Plan</span>
                       </span>
                     )}
                   </div>
@@ -361,7 +337,7 @@ export default function PricingPage() {
                   {/* Billing subtitle */}
                   <div className="h-4 mb-6">
                     {isYearly && isPro && (
-                      <p className="text-xs text-[var(--c-primary)] font-semibold">Billed annually (₹{tier.yearlyTotal?.toLocaleString()}/year)</p>
+                      <p className="text-xs app-gradient-text font-semibold">Billed annually (₹{tier.yearlyTotal?.toLocaleString()}/year)</p>
                     )}
                     {!isYearly && isPro && (
                       <p className="text-xs text-[var(--c-muted)] font-medium">Billed monthly</p>
@@ -384,12 +360,12 @@ export default function PricingPage() {
                     <button
                       onClick={() => handleCheckout(tier.id as 'PRO' | 'ELITE')}
                       disabled={isCurrent || isLoading}
-                      className={`w-full py-4 rounded-[16px] font-bold text-[15px] transition-all duration-300 flex items-center justify-center gap-2 group cursor-pointer ${
+                      className={`app-btn w-full py-3.5 text-[15px] group ${
                         isCurrent 
-                          ? 'opacity-60 cursor-not-allowed bg-[var(--c-surface-soft)] text-[var(--c-muted)] border border-[var(--c-border)]'
+                          ? 'opacity-60 cursor-not-allowed bg-[var(--c-inset)] text-[var(--c-muted)] border border-[var(--c-border)]'
                           : isPro 
-                            ? 'bg-[var(--c-primary)] text-[var(--c-bg)] shadow-[0_0_20px_rgba(34,197,94,0.3)] hover:shadow-[0_0_30px_rgba(34,197,94,0.5)] hover:-translate-y-0.5' 
-                            : 'bg-gradient-to-r from-[#F59E0B] to-[#D97706] text-black shadow-[0_0_20px_rgba(245,158,11,0.25)] hover:shadow-[0_0_30px_rgba(245,158,11,0.4)] hover:-translate-y-0.5'
+                            ? 'app-btn-primary' 
+                            : 'bg-amber-400 text-[#07140c] hover:brightness-105'
                       }`}
                     >
                       {isLoading ? (
@@ -410,7 +386,7 @@ export default function PricingPage() {
                 </div>
 
                 <div className="p-8 pt-8 mt-4 border-t border-[var(--c-border)]/40 flex-1 flex flex-col justify-end">
-                  <p className="text-xs font-bold uppercase tracking-widest text-[var(--c-muted)] mb-4">What's included</p>
+                  <p className="text-xs font-bold uppercase tracking-widest text-[var(--c-muted)] mb-4">What&apos;s included</p>
                   <ul className="space-y-4">
                     {tier.features.map((feature, fIdx) => (
                       <li key={fIdx} className="flex items-start gap-3">

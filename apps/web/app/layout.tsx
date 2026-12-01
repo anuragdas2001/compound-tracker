@@ -1,15 +1,26 @@
 import type { Metadata } from 'next';
-import localFont from 'next/font/local';
+import { Instrument_Sans, JetBrains_Mono, Outfit } from 'next/font/google';
 import './globals.css';
 import { Providers } from '../providers/provider';
 import { SidebarWrapper } from '../components/sidebar-wrapper';
-const geistSans = localFont({
-  src: './fonts/GeistVF.woff',
-  variable: '--font-geist-sans',
+import { CustomToaster } from '../components/toaster';
+
+const outfit = Outfit({
+  subsets: ['latin'],
+  variable: '--font-display',
+  display: 'swap',
 });
-const geistMono = localFont({
-  src: './fonts/GeistMonoVF.woff',
-  variable: '--font-geist-mono',
+
+const instrumentSans = Instrument_Sans({
+  subsets: ['latin'],
+  variable: '--font-body',
+  display: 'swap',
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  variable: '--font-mono',
+  display: 'swap',
 });
 
 export const metadata: Metadata = {
@@ -21,15 +32,17 @@ export const metadata: Metadata = {
   },
 };
 
-import { CustomToaster } from '../components/toaster';
-
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark" suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`dark ${outfit.variable} ${instrumentSans.variable} ${jetbrainsMono.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         <script
           dangerouslySetInnerHTML={{
@@ -37,9 +50,9 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className={`${geistSans.variable} ${geistMono.variable} bg-[var(--c-bg)] text-[var(--c-text)] transition-colors duration-300 min-h-screen`}>
-        <div className="grid-background" />
-        <div className="hero-glow" />
+      <body className="min-h-screen bg-[var(--c-bg)] text-[var(--c-text)] antialiased transition-colors duration-300">
+        <div className="grid-background" aria-hidden="true" />
+        <div className="hero-glow" aria-hidden="true" />
         <Providers>
           <SidebarWrapper>{children}</SidebarWrapper>
         </Providers>

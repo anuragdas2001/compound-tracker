@@ -2,6 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
+export { setApiAuthToken, setApiTokenResolver } from "@repo/services/api";
 
 export function QueryProvider({
   children,

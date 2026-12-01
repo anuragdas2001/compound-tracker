@@ -103,11 +103,13 @@ model Habit {
   unit String?
   why String?
   mini String?
+  icon String?
+  category String?
 
   archived Boolean @default(false)
 
   userId String @db.ObjectId
-  user   User   @relation(fields: [userId], references: [id])
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   logs HabitLog[]
 
@@ -119,7 +121,7 @@ model HabitLog {
   id String @id @default(auto()) @map("_id") @db.ObjectId
 
   habitId String @db.ObjectId
-  habit   Habit  @relation(fields: [habitId], references: [id])
+  habit   Habit  @relation(fields: [habitId], references: [id], onDelete: Cascade)
 
   completedAt DateTime
   value       Int      @default(1)
@@ -147,7 +149,7 @@ model UserGamification {
   totalXp       Int @default(0)
   level         Int @default(1)
   sparksBalance Int @default(150)
-  boostMultiplier Int @default(1)
+  boostMultiplier Float @default(1)
   boostExpiresAt  DateTime?
 
   createdAt DateTime @default(now())
@@ -263,13 +265,14 @@ model UserChallenge {
 }
 
 model Friendship {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
-  userId    String   @db.ObjectId
-  user      User     @relation("UserFriends", fields: [userId], references: [id], onDelete: Cascade)
-  friendId  String   @db.ObjectId
-  friend    User     @relation("FriendOfUser", fields: [friendId], references: [id], onDelete: Cascade)
-  status    String   @default("ACCEPTED") // "PENDING", "ACCEPTED"
-  createdAt DateTime @default(now())
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId       String   @db.ObjectId
+  user         User     @relation("UserFriends", fields: [userId], references: [id], onDelete: Cascade)
+  friendId     String   @db.ObjectId
+  friend       User     @relation("FriendOfUser", fields: [friendId], references: [id], onDelete: Cascade)
+  relationType String   @default("FRIEND") // "FRIEND", "FOLLOW"
+  status       String   @default("ACCEPTED") // "PENDING", "ACCEPTED"
+  createdAt    DateTime @default(now())
 
   @@unique([userId, friendId])
 }
@@ -282,6 +285,9 @@ model UserSettings {
   emailWeeklyDigest   Boolean  @default(true)
   isPublicProfile     Boolean  @default(true)
   timezone            String   @default("UTC")
+  activeTheme         String   @default("green")
+  streakStyle         String   @default("flame") // "flame", "numeric", "minimal"
+  dashboardPrefs      Json?
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 }

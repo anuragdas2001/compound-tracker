@@ -1,25 +1,25 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import {
   Activity,
   ArrowUpRight,
   Award,
+  BarChart3,
   BookOpen,
-  CalendarDays,
   Check,
-  CheckCircle2,
   ChevronRight,
   Droplet,
   Flame,
   Medal,
   Minus,
   Plus,
+  Share2,
   Shield,
   Sparkles,
   Target,
-  TrendingUp,
   Trophy,
   Zap,
 } from 'lucide-react';
@@ -28,12 +28,11 @@ import { useHabits } from '@repo/query/habits/useHabits';
 import { useCreateHabit, useToggleHabit, useUpdateProgress } from '@repo/query/habits/useMutations';
 import { useGamificationSummary } from '@repo/query/gamification/useGamificationSummary';
 import { useShieldUsages } from '@repo/query/gamification/useGamificationMutations';
+import { useUserSettings } from '@repo/query/users/useUserMutations';
 import { toast } from 'react-hot-toast';
 
-import { getDateValue, habitStreak } from '../../components/habits/utils';
-
-const fontDisplay = { fontFamily: "'Fraunces', ui-serif, Georgia, serif" };
-const fontMono = { fontFamily: "'JetBrains Mono', ui-monospace, monospace" };
+import { getDateValue, habitStreak, isDateCompleted } from '../../components/habits/utils';
+import { getHabitIcon } from '../../components/habits/habit-icons';
 
 const SUGGESTED_HABITS = [
   { title: 'Morning Workout', description: 'Exercise for at least 30 minutes', icon: Target },
@@ -42,16 +41,27 @@ const SUGGESTED_HABITS = [
   { title: 'Meditation', description: '10 minutes of mindfulness', icon: Sparkles },
 ];
 
-const RING_RADIUS = 58;
+const RING_RADIUS = 24;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 export default function DashboardPage() {
   const { data: session } = useSession();
   const userId = (session?.user as any)?.id;
+  const dayCutoffHour = (session?.user as any)?.dayCutoffHour ?? 0;
 
   const { data: realHabits = [], isLoading } = useHabits(userId);
   const { data: summary } = useGamificationSummary(userId);
   const { data: shieldUsages = [] } = useShieldUsages(userId);
+  const { data: userSettings } = useUserSettings(userId);
+
+  const dashboardPrefs = {
+    showGamificationRow: true,
+    showHeatmap: true,
+    showSuggestions: true,
+    showWeeklyChart: true,
+    ...(userSettings?.dashboardPrefs || {}),
+  };
+  const streakStyle = userSettings?.streakStyle || 'flame';
 
   const { mutate: createHabit, isPending: isCreating } = useCreateHabit();
   const toggleHabitMutation = useToggleHabit();
@@ -78,10 +88,10 @@ export default function DashboardPage() {
   const computedHabits = activeHabits.map((h: any) => {
     const isCount = h.goal === 'count';
     const targetVal = isCount ? h.target || 1 : 1;
-    const serverVal = getDateValue(h.logs || [], todayDate);
+    const serverVal = getDateValue(h.logs || [], todayDate, dayCutoffHour);
     const currentVal: number = optimisticValues[h.id] !== undefined ? (optimisticValues[h.id] ?? 0) : serverVal;
     const completed = isCount ? currentVal >= targetVal : currentVal > 0;
-    const streak = habitStreak(h.logs || [], shieldUsages, h.id, 0, h);
+    const streak = habitStreak(h.logs || [], shieldUsages, h.id, dayCutoffHour, h);
     const progressPercent = Math.min(100, Math.round((currentVal / Math.max(1, targetVal)) * 100));
 
     return {
@@ -92,18 +102,23 @@ export default function DashboardPage() {
       isCount,
       streak,
       progress: completed ? 100 : progressPercent,
-      icon: Target,
+      iconComp: getHabitIcon(h.icon),
     };
   });
 
   const activeCount = computedHabits.length;
   const completedCount = computedHabits.filter((h) => h.completed).length;
   const pendingCount = activeCount - completedCount;
+  const allDoneToday = activeCount > 0 && pendingCount === 0;
 
   const totalPossible = activeCount * 7;
   const totalLogged = computedHabits.reduce((acc, h) => acc + (h.logs?.length || 0), 0);
-  const successRate =
-    activeCount > 0 ? Math.min(100, Math.round((totalLogged / Math.max(totalPossible, 1)) * 100)) + '%' : '0%';
+  const successRateNum =
+    activeCount > 0 ? Math.min(100, Math.round((totalLogged / Math.max(totalPossible, 1)) * 100)) : 0;
+  const successRate = `${successRateNum}%`;
+
+  const consistencyGrade =
+    successRateNum >= 90 ? 'A+' : successRateNum >= 80 ? 'A' : successRateNum >= 65 ? 'B+' : successRateNum >= 50 ? 'B' : activeCount > 0 ? 'C+' : '—';
 
   const maxStreak = computedHabits.length > 0 ? Math.max(...computedHabits.map((h) => h.streak)) : 0;
 
@@ -198,21 +213,6 @@ export default function DashboardPage() {
     return { heatmapData: data, activeDaysCount: activeDays, totalCompletionsCount: totalLogs };
   }, [activeHabits]);
 
-  const getHeatmapColor = (level: number) => {
-    switch (level) {
-      case 4:
-        return '#a8fe43'; // flame fire
-      case 3:
-        return '#3ae484'; // vibrant green
-      case 2:
-        return 'rgba(58, 228, 132, 0.6)'; // medium green
-      case 1:
-        return 'rgba(58, 228, 132, 0.25)'; // soft green
-      default:
-        return 'var(--c-surface-soft)'; // empty cell
-    }
-  };
-
   // Recent Badges for gamification card
   const latestMilestone = useMemo(() => {
     if (maxStreak >= 30) {
@@ -224,44 +224,39 @@ export default function DashboardPage() {
     if (totalLogged >= 1) {
       return { title: 'Bronze Pioneer', desc: 'First Check-in', icon: Trophy, color: '#CD7F32', rarity: 'Common' };
     }
-    return { title: 'Day 1 Explorer', desc: 'Kickoff Routine', icon: Target, color: '#a8fe43', rarity: 'Kickoff' };
+    return { title: 'Day 1 Explorer', desc: 'Kickoff Routine', icon: Target, color: '#a8fe43', rarity: 'Starter' };
   }, [maxStreak, totalLogged]);
 
-  // Real 7-day completion rates
-  const weekly = useMemo(() => {
-    const daysArr: number[] = [];
+  // Trailing 7-day completion rates + labels + circle status
+  const weekChain = useMemo(() => {
+    const dayChars = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
     const now = new Date();
+    const result: Array<{ label: string; rate: number; hasCheckIn: boolean; isToday: boolean }> = [];
 
     for (let i = 6; i >= 0; i--) {
       const d = new Date(now);
       d.setDate(d.getDate() - i);
-      const dayKey = d.toISOString().split('T')[0] || '';
+      const isToday = i === 0;
 
       let completedOnDay = 0;
       for (const h of activeHabits) {
-        const hasLog = h.logs?.some((l: any) => (l.completedAt as string).startsWith(dayKey));
-        if (hasLog) completedOnDay++;
+        if (isDateCompleted(h.logs || [], d, dayCutoffHour, h.target || 1, h.goal || 'done')) {
+          completedOnDay++;
+        }
       }
 
       const rate = activeCount > 0 ? Math.min(100, Math.round((completedOnDay / activeCount) * 100)) : 0;
-      daysArr.push(rate);
+      result.push({
+        label: dayChars[d.getDay()] || 'D',
+        rate,
+        hasCheckIn: completedOnDay > 0,
+        isToday,
+      });
     }
-    return daysArr;
-  }, [activeHabits, activeCount]);
+    return result;
+  }, [activeHabits, activeCount, dayCutoffHour]);
 
-  const weekDayLabels = useMemo(() => {
-    const labels: string[] = [];
-    const dayChars = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-    const now = new Date();
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(now);
-      d.setDate(d.getDate() - i);
-      labels.push(dayChars[d.getDay()] || 'D');
-    }
-    return labels;
-  }, []);
-
-  // Real 30-Day Goal Ring based on user's longest streak
+  // 30-Day Goal Ring based on user's longest streak
   const GOAL_DAY = Math.min(30, maxStreak);
   const GOAL_TOTAL = 30;
   const goalProgress = Math.round((GOAL_DAY / GOAL_TOTAL) * 100);
@@ -271,23 +266,17 @@ export default function DashboardPage() {
     .toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
     .toUpperCase();
 
-  const stats = [
-    { title: 'Active Habits', value: activeCount, icon: Target, accent: 'var(--c-pale)' },
-    { title: 'Completed Today', value: `${completedCount} / ${activeCount}`, icon: CheckCircle2, accent: 'var(--c-light)' },
-    { title: 'Max Streak', value: `${maxStreak} Days`, icon: Flame, accent: 'var(--c-primary)' },
-    { title: 'Success Rate', value: successRate, icon: TrendingUp, accent: 'var(--c-teal)' },
-  ];
-
   const allLogs = activeHabits.flatMap((h) => h.logs?.map((l: any) => ({ ...l, habitTitle: h.title })) || []);
   allLogs.sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime());
 
-  const activity = allLogs.slice(0, 4).map((log) => {
-    return {
-      text: `Completed ${log.habitTitle}`,
-      time: new Date(log.completedAt).toLocaleDateString(),
-      color: 'var(--c-primary)',
-    };
-  });
+  const activity = allLogs.slice(0, 3).map((log) => ({
+    title: log.habitTitle,
+    time: new Date(log.completedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+  }));
+
+  const availableSuggestions = SUGGESTED_HABITS.filter(
+    (sh) => !computedHabits.some((ch) => ch.title === sh.title)
+  );
 
   const handleAddSuggested = (suggested: (typeof SUGGESTED_HABITS)[0]) => {
     if (!userId) return;
@@ -307,218 +296,543 @@ export default function DashboardPage() {
   const firstName = session?.user?.name ? session.user.name.split(' ')[0] : '';
   const greetingText = firstName ? `${greeting}, ${firstName}` : 'Welcome back';
 
+  const peakWeeklyRate = Math.max(...weekChain.map((d) => d.rate), 0);
+
   return (
-    <main
-      className="min-h-screen text-[var(--c-text)] pb-24"
-      style={{
-        backgroundColor: 'var(--c-bg)',
-        backgroundImage:
-          'linear-gradient(var(--c-grid) 1px, transparent 1px), linear-gradient(90deg, var(--c-grid) 1px, transparent 1px)',
-        backgroundSize: '40px 40px',
-      }}
-    >
-      <div className="mx-auto max-w-7xl space-y-8 px-6 pt-16 pb-10 lg:py-10">
-        {/* Header */}
-        <header className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
+    <main className="relative min-h-screen text-[var(--c-text)] pb-24">
+      <div className="mx-auto max-w-7xl space-y-6 px-6 pt-16 pb-10 lg:py-10">
+        {/* ================= HEADER ================= */}
+        <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-xs uppercase tracking-[0.2em] text-[var(--c-muted)]" style={fontMono}>
+            <p className="app-mono text-[11px] font-medium uppercase tracking-[0.2em] text-[var(--c-faint)]">
               {todayLabel}
             </p>
-            <h1 className="mt-2 text-4xl font-semibold text-[var(--c-text)] sm:text-5xl" style={fontDisplay}>
+            <h1 className="app-display mt-2 text-4xl font-semibold text-[var(--c-text)] sm:text-5xl">
               {greetingText}
             </h1>
-            <p className="mt-2 text-[var(--c-muted)]">
+            <p className="mt-2 text-[15px] text-[var(--c-muted)]">
               {pendingCount > 0
-                ? `${pendingCount} habit${pendingCount === 1 ? '' : 's'} left to keep the chain unbroken.`
+                ? `${pendingCount} habit${pendingCount === 1 ? '' : 's'} left today to keep your streak unbroken.`
                 : activeCount === 0
-                  ? 'Ready to build some new habits?'
-                  : 'Every link forged today. Well done.'}
+                  ? 'Pick a routine below or create your first daily habit.'
+                  : 'Every link forged today. Your streak is safe.'}
             </p>
           </div>
 
-          {/* Goal Ring Card */}
-          <div className="w-full shrink-0 sm:w-auto sm:-mt-2">
-            <h2 className="mb-4 flex items-center gap-2 text-lg text-[var(--c-text)]" style={fontDisplay}>
-              <Award size={20} className="text-[#a8fe43]" />
-              Current Goal
-            </h2>
-
-            <div className="flex flex-row items-center gap-6 rounded-2xl bg-white dark:bg-[var(--c-surface-soft)] p-4 pr-8 border border-[var(--c-border)] shadow-sm">
-              <div className="relative h-20 w-20 flex-none">
-                <svg viewBox="0 0 140 140" className="h-full w-full -rotate-90 filter drop-shadow-sm">
-                  <defs>
-                    <linearGradient id="goalFlame" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor="#a8fe43" />
-                      <stop offset="60%" stopColor="#3ae484" />
-                      <stop offset="100%" stopColor="#10a271" />
-                    </linearGradient>
-                  </defs>
-                  <circle cx="70" cy="70" r={RING_RADIUS} fill="none" stroke="var(--c-border)" strokeWidth="10" />
-                  <circle
-                    cx="70"
-                    cy="70"
-                    r={RING_RADIUS}
-                    fill="none"
-                    stroke="url(#goalFlame)"
-                    strokeWidth="10"
-                    strokeLinecap="round"
-                    strokeDasharray={RING_CIRCUMFERENCE}
-                    strokeDashoffset={ringOffset}
-                  />
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center pt-0.5">
-                  <span className="text-xl font-bold text-[var(--c-text)] leading-none" style={fontMono}>
-                    {GOAL_DAY}
-                  </span>
-                  <span className="text-[9px] font-semibold uppercase tracking-widest text-[var(--c-muted)] mt-1">days</span>
-                </div>
-              </div>
-
-              <div className="text-left">
-                <h3 className="text-base font-semibold text-[var(--c-text)]">30 Day Challenge</h3>
-                <p className="mt-1 text-sm text-[var(--c-muted)]">Day {GOAL_DAY} &mdash; Keep compounding!</p>
-              </div>
-            </div>
+          <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
+            <Link href="/habits" className="app-btn app-btn-ghost px-4 py-3 text-sm">
+              <Target size={16} />
+              <span>Habits Board</span>
+            </Link>
+            <Link href="/habits?new=true" className="app-btn app-btn-primary px-5 py-3 text-sm">
+              <Plus size={16} strokeWidth={2.5} />
+              <span>New Habit</span>
+            </Link>
           </div>
         </header>
 
-        {/* Max Streak Hero Banner */}
-        {activeCount > 0 || isLoading ? (
-          <section className="relative overflow-hidden rounded-[28px] border border-[var(--c-border)] bg-[var(--c-surface)] p-6 sm:p-8 shadow-sm transition-colors">
-            <div
-              className="pointer-events-none absolute inset-x-0 top-0 h-36 opacity-20 dark:opacity-20"
-              style={{
-                background:
-                  'radial-gradient(ellipse 60% 80% at 50% 0%, rgba(168, 254, 67, 0.35), transparent 70%)',
-              }}
-            />
+        {/* ================= HERO BENTO: TODAY CARD + STREAKS/ANALYTICS ================= */}
+        <section className="grid gap-5 lg:grid-cols-12">
+          {/* LEFT: TodayCard Spotlight (mirrors Landing Page Hero Card) */}
+          <div className="app-spotlight p-6 sm:p-8 lg:col-span-7 flex flex-col justify-between">
+            <div>
+              {/* Top Streak & Pill */}
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <Image
+                    src="/habitly-mark.png"
+                    alt="Habitly flame"
+                    width={112}
+                    height={112}
+                    className="app-flame h-14 w-14 object-contain"
+                    data-lit={allDoneToday || maxStreak > 0}
+                  />
+                  <div>
+                    <p className="text-sm text-[var(--c-muted)]">Current streak</p>
+                    <p className="flex items-baseline gap-2">
+                      <span className="app-streak-num app-display text-5xl sm:text-6xl font-bold leading-none">
+                        {maxStreak}
+                      </span>
+                      <span className="text-base text-[var(--c-muted)]">days</span>
+                    </p>
+                  </div>
+                </div>
 
-            <div className="relative z-10 flex items-center justify-between">
-              <p className="text-xs uppercase tracking-[0.2em] font-semibold text-[var(--c-muted)]" style={fontMono}>
-                Max Streak
-              </p>
-              {maxStreak > 0 && (
-                <span className="inline-flex items-center gap-2 rounded-full border border-[#a8fe43] bg-[#a8fe43] px-4 py-1.5 text-xs font-bold text-[#07140c] shadow-xs dark:border-[#a8fe43]/30 dark:bg-[#a8fe43]/15 dark:text-[#a8fe43]">
-                  <Flame size={14} className="text-[#07140c] fill-[#07140c]/20 dark:text-[#a8fe43] dark:fill-[#a8fe43]/40" />
-                  On Fire
-                </span>
-              )}
-            </div>
-
-            <div className="relative z-10 mt-4 flex flex-col gap-8 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-6xl font-semibold leading-none" style={fontDisplay}>
-                <span className="bg-gradient-to-r from-[#8ce41a] via-[#2ec975] to-[#10a271] dark:from-[#b4ff3a] dark:via-[#3ae484] dark:to-[#14b87e] bg-clip-text text-transparent">
-                  {maxStreak}
-                </span>
-                <span className="ml-2 text-2xl font-normal text-[#07140c] dark:text-[#a8fe43]">days</span>
-              </p>
-
-              <div className="flex flex-1 items-center justify-end gap-2 overflow-x-auto pb-1">
-                {computedHabits.map((habit) => (
-                  <button
-                    key={habit.id}
-                    type="button"
-                    onClick={(e) => handleToggleHabit(e, habit)}
-                    title={`${habit.title}: ${habit.completed ? 'Done (Click to undo)' : 'Pending (Click to complete)'}`}
-                    className={`flex h-10 w-10 flex-none items-center justify-center rounded-xl border transition-all duration-200 cursor-pointer ${
-                      habit.completed
-                        ? 'border-[#a8fe43] bg-[#a8fe43] text-[#07140c] shadow-[0_0_14px_rgba(168,254,67,0.4)]'
-                        : 'border-slate-200 dark:border-[var(--c-border)] bg-slate-100/90 dark:bg-[var(--c-surface-soft)] text-transparent hover:border-[#a8fe43] hover:text-[var(--c-muted)]'
+                <div className="flex items-center gap-2">
+                  {maxStreak > 0 && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const handle = session?.user?.email?.split('@')[0] || userId || 'me';
+                        const url = `${window.location.origin}/u/${encodeURIComponent(handle)}`;
+                        const text = `🔥 Hit a ${maxStreak}-day streak on Compound! Keep compounding.`;
+                        if (navigator.share) {
+                          try {
+                            await navigator.share({ title: 'Compound Streak Milestone', text, url });
+                            return;
+                          } catch {}
+                        }
+                        if (navigator.clipboard) {
+                          await navigator.clipboard.writeText(`${text} ${url}`);
+                          toast.success('Streak milestone link copied to clipboard!');
+                        }
+                      }}
+                      title="Share streak milestone"
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--c-border-strong)] bg-[var(--c-inset)] px-3 py-1.5 text-xs font-medium text-[var(--c-text)] hover:border-[#a8fe43] transition-colors"
+                    >
+                      <Share2 size={12} /> Share
+                    </button>
+                  )}
+                  <span
+                    className={`rounded-full border px-3.5 py-1.5 text-xs sm:text-sm font-medium transition-colors ${
+                      allDoneToday
+                        ? 'border-[#3ae484]/45 bg-[#3ae484]/12'
+                        : 'border-[var(--c-border-strong)] text-[var(--c-muted)]'
                     }`}
                   >
-                    <Check size={18} strokeWidth={2.8} className={habit.completed ? 'opacity-100' : 'opacity-40'} />
-                  </button>
-                ))}
+                    <span className={allDoneToday ? 'app-gradient-text font-semibold' : ''}>
+                      {allDoneToday ? 'Streak extended' : 'Today'}
+                    </span>
+                  </span>
+                </div>
+              </div>
+
+              {/* Segmented Progress Bar */}
+              <div
+                className="mt-7 grid gap-1.5"
+                style={{ gridTemplateColumns: `repeat(${Math.max(1, activeCount)}, minmax(0, 1fr))` }}
+                role="progressbar"
+                aria-label="Habits completed today"
+                aria-valuemin={0}
+                aria-valuemax={activeCount}
+                aria-valuenow={completedCount}
+              >
+                {activeCount === 0 ? (
+                  <div className="app-seg" data-on={false} />
+                ) : (
+                  computedHabits.map((h, i) => (
+                    <div key={h.id} className="app-seg" data-on={i < completedCount} />
+                  ))
+                )}
+              </div>
+
+              {/* Interactive Checklist */}
+              <div className="mt-5 space-y-2.5">
+                {isLoading ? (
+                  <div className="space-y-2.5">
+                    {[1, 2, 3].map((idx) => (
+                      <div
+                        key={idx}
+                        className="h-14 animate-pulse rounded-2xl border border-[var(--c-border)] bg-[var(--c-inset)]"
+                      />
+                    ))}
+                  </div>
+                ) : computedHabits.length === 0 ? (
+                  <div className="app-inset flex flex-col items-center justify-center py-12 px-6 text-center border-dashed">
+                    <Target className="h-8 w-8 text-[var(--c-accent-text)] mb-3" />
+                    <p className="font-semibold text-[var(--c-text)]">No active habits yet</p>
+                    <p className="mt-1 text-sm text-[var(--c-muted)] max-w-sm">
+                      Add your first daily habit to start tracking streaks and earning Sparks.
+                    </p>
+                    <Link href="/habits?new=true" className="app-btn app-btn-primary mt-5 px-5 py-2.5 text-sm">
+                      <Plus size={15} /> Create Habit
+                    </Link>
+                  </div>
+                ) : (
+                  computedHabits.map((habit) => (
+                    <div
+                      key={habit.id}
+                      onClick={(e) => handleToggleHabit(e, habit)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleToggleHabit(e as unknown as React.MouseEvent, habit);
+                        }
+                      }}
+                      className="app-habit cursor-pointer select-none"
+                      data-done={habit.completed}
+                    >
+                      <button
+                        type="button"
+                        onClick={(e) => handleToggleHabit(e, habit)}
+                        aria-label={`Toggle ${habit.title}`}
+                        className="app-box cursor-pointer"
+                        data-done={habit.completed}
+                      >
+                        <Check className="h-4 w-4" strokeWidth={3} />
+                      </button>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <habit.iconComp size={14} className="text-[var(--c-accent-text)] shrink-0" />
+                          <span
+                            className={`text-[15px] font-semibold truncate transition-colors ${
+                              habit.completed
+                                ? 'line-through text-[var(--c-muted)] decoration-[var(--c-faint)]'
+                                : 'text-[var(--c-text)]'
+                            }`}
+                          >
+                            {habit.title}
+                          </span>
+                          {habit.category && (
+                            <span className="rounded-full border border-[var(--c-border)] bg-[var(--c-surface)] px-2 py-0.5 text-[10px] text-[var(--c-muted)]">
+                              {habit.category}
+                            </span>
+                          )}
+                          {habit.mode === 'flex' && (
+                            <span className="app-mono rounded-full border border-[#3ae484]/35 bg-[#3ae484]/12 px-2 py-0.5 text-[10px] font-medium">
+                              <span className="app-gradient-text">{habit.perWeek || 3}x / wk</span>
+                            </span>
+                          )}
+                        </div>
+                        {habit.why && !habit.completed && (
+                          <p className="mt-0.5 text-xs italic text-[var(--c-muted)] line-clamp-1">
+                            &ldquo;{habit.why}&rdquo;
+                          </p>
+                        )}
+                        {habit.isCount ? (
+                          <div className="mt-1 flex items-center gap-2 text-xs text-[var(--c-faint)]">
+                            <span className="app-mono">
+                              {habit.currentVal} / {habit.targetVal} {habit.unit || 'units'}
+                            </span>
+                            <span className="h-1 w-1 rounded-full bg-[var(--c-border-strong)]" />
+                            <span>{habit.progress}%</span>
+                          </div>
+                        ) : null}
+                      </div>
+
+                      {/* Right Controls */}
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        {habit.mini && !habit.completed && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleToggleHabit(e, habit)}
+                            title={`2-Min Fallback: ${habit.mini}`}
+                            className="hidden sm:inline-flex rounded-lg border border-dashed border-[var(--c-border-strong)] bg-[var(--c-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--c-muted)] hover:border-[#3ae484] hover:text-[var(--c-text)] transition-colors"
+                          >
+                            2-Min: {habit.mini}
+                          </button>
+                        )}
+                        {habit.isCount && (
+                          <div
+                            className="flex items-center gap-1 rounded-[11px] border border-[var(--c-border)] bg-[var(--c-surface)] p-0.5"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              onClick={(e) => handleDecrement(e, habit)}
+                              disabled={habit.currentVal <= 0}
+                              className="flex h-6 w-6 items-center justify-center rounded-lg text-[var(--c-muted)] hover:bg-[var(--c-surface-soft)] hover:text-[var(--c-text)] disabled:opacity-30 cursor-pointer"
+                              title="Decrease"
+                            >
+                              <Minus size={12} />
+                            </button>
+                            <span className="app-mono w-8 text-center text-[11px] font-semibold text-[var(--c-text)]">
+                              {habit.currentVal}/{habit.targetVal}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => handleIncrement(e, habit)}
+                              className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#3ae484]/15 text-[var(--c-accent-text)] hover:bg-[#3ae484]/25 cursor-pointer"
+                              title="Increase"
+                            >
+                              <Plus size={12} />
+                            </button>
+                          </div>
+                        )}
+
+                        <span className="app-mono inline-flex items-center gap-1 text-xs text-[var(--c-faint)]">
+                          {streakStyle !== 'minimal' && streakStyle !== 'numeric' && (
+                            <Flame size={13} className="text-[var(--c-accent-text)]" />
+                          )}
+                          <span className={habit.streak > 0 ? 'app-gradient-text font-semibold' : ''}>
+                            {habit.streak}
+                            {habit.mode === 'flex' ? 'w' : 'd'}
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <p className="mt-5 min-h-5 text-sm text-[var(--c-muted)]" aria-live="polite">
+                {activeCount === 0
+                  ? 'Day one takes about thirty seconds.'
+                  : allDoneToday
+                    ? `All done. Every link for today is locked in.`
+                    : `Finish the last ${pendingCount === 1 ? 'habit' : `${pendingCount} habits`} to extend your streak.`}
+              </p>
+            </div>
+
+            {/* Bottom 2-Metric Inset Strip (mirrors Hero TodayCard) */}
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <div className="app-inset p-4">
+                <p className="text-xs sm:text-sm text-[var(--c-faint)]">Completion rate</p>
+                <p className="app-display mt-1 text-2xl sm:text-3xl font-semibold text-[var(--c-text)]">
+                  {successRate}
+                </p>
+              </div>
+              <div className="app-inset p-4">
+                <p className="text-xs sm:text-sm text-[var(--c-faint)]">Consistency score</p>
+                <div className="mt-1 flex items-baseline justify-between gap-2">
+                  <p className="app-display text-2xl sm:text-3xl font-semibold app-gradient-text">
+                    {consistencyGrade}
+                  </p>
+                  <span className="app-mono text-xs text-[var(--c-muted)]">
+                    {completedCount}/{activeCount} today
+                  </span>
+                </div>
               </div>
             </div>
+          </div>
 
-            <p className="relative z-10 mt-6 text-sm text-[var(--c-muted)]">
-              <span className="font-semibold text-[var(--c-text)]" style={fontMono}>
-                {completedCount}/{activeCount}
-              </span>{' '}
-              links forged today. Tap any node to toggle your progress.
-            </p>
-          </section>
-        ) : null}
+          {/* RIGHT COLUMN: Daily Streaks Tile + Weekly Analytics Tile */}
+          <div className="flex flex-col gap-5 lg:col-span-5">
+            {/* Tile 1: Daily Streaks (mirrors Feature Card 1) */}
+            <article className="app-tile p-6 sm:p-7">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="app-display flex items-center gap-2 text-xl font-semibold text-[var(--c-text)]">
+                  <Flame className="h-5 w-5 text-[var(--c-accent-text)]" />
+                  Daily streaks
+                </h2>
+                <span className="app-mono text-xs text-[var(--c-faint)]">Last 7 days</span>
+              </div>
+              <p className="mt-2 text-sm leading-6 text-[var(--c-muted)]">
+                Every check-in adds a day to your chain. Watch your week fill up.
+              </p>
 
-        {/* ============================================================== */}
-        {/* GAMIFICATION COMMAND ROW: XP, SHIELDS, CHALLENGES, BADGES      */}
-        {/* ============================================================== */}
+              <ol className="mt-6 grid grid-cols-7 gap-2" aria-label="Last 7 days">
+                {weekChain.map((day, idx) => (
+                  <li key={idx} className="flex flex-col items-center gap-2">
+                    <span
+                      className="grid aspect-square w-full max-w-[46px] place-items-center rounded-full border transition-all"
+                      style={
+                        day.isToday && !allDoneToday
+                          ? {
+                              borderColor: 'rgba(58, 228, 132, 0.55)',
+                              background: 'rgba(58, 228, 132, 0.1)',
+                            }
+                          : day.hasCheckIn
+                            ? {
+                                borderColor: 'transparent',
+                                background: 'var(--c-flame)',
+                                color: '#07140c',
+                              }
+                            : {
+                                borderColor: 'var(--c-border)',
+                                background: 'var(--c-inset)',
+                                color: 'var(--c-faint)',
+                              }
+                      }
+                    >
+                      {day.isToday && !allDoneToday ? (
+                        <Image
+                          src="/habitly-mark.png"
+                          alt="Today"
+                          width={40}
+                          height={40}
+                          className="app-flame h-[62%] w-[62%] object-contain"
+                          data-lit="true"
+                        />
+                      ) : day.hasCheckIn ? (
+                        <Check className="h-4 w-4" strokeWidth={3} />
+                      ) : (
+                        <span className="h-1.5 w-1.5 rounded-full bg-[var(--c-border-strong)]" />
+                      )}
+                    </span>
+                    <span
+                      className={`app-mono text-xs ${
+                        day.isToday ? 'font-semibold app-gradient-text' : 'text-[var(--c-faint)]'
+                      }`}
+                    >
+                      {day.label}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+
+              {/* 30-Day Challenge Compact Strip */}
+              <Link
+                href="/challenges"
+                className="app-inset mt-6 flex items-center justify-between gap-4 p-3.5 transition-colors hover:border-[var(--c-border-hover)]"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="relative h-12 w-12 flex-none">
+                    <svg viewBox="0 0 60 60" className="h-full w-full -rotate-90">
+                      <defs>
+                        <linearGradient id="dashGoalFlame" x1="0%" y1="0%" x2="100%" y2="100%">
+                          <stop offset="0%" stopColor="#b4ff3a" />
+                          <stop offset="60%" stopColor="#3ae484" />
+                          <stop offset="100%" stopColor="#14b87e" />
+                        </linearGradient>
+                      </defs>
+                      <circle cx="30" cy="30" r={RING_RADIUS} fill="none" stroke="var(--c-border)" strokeWidth="5" />
+                      <circle
+                        cx="30"
+                        cy="30"
+                        r={RING_RADIUS}
+                        fill="none"
+                        stroke="url(#dashGoalFlame)"
+                        strokeWidth="5"
+                        strokeLinecap="round"
+                        strokeDasharray={RING_CIRCUMFERENCE}
+                        strokeDashoffset={ringOffset}
+                      />
+                    </svg>
+                    <span className="app-mono absolute inset-0 flex items-center justify-center text-[11px] font-bold text-[var(--c-text)]">
+                      {GOAL_DAY}
+                    </span>
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-[var(--c-text)]">30-Day Consistency Quest</p>
+                    <p className="text-xs text-[var(--c-muted)]">
+                      Day {GOAL_DAY} of 30 &middot; {goalProgress}% complete
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight size={16} className="text-[var(--c-faint)] shrink-0" />
+              </Link>
+            </article>
+
+            {/* Tile 2: Progress Analytics Bar Chart (mirrors Feature Card 4) */}
+            {dashboardPrefs.showWeeklyChart && (
+            <article className="app-tile flex-1 p-6 sm:p-7 flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="app-display flex items-center gap-2 text-xl font-semibold text-[var(--c-text)]">
+                  <BarChart3 className="h-5 w-5 text-[var(--c-accent-text)]" />
+                  Progress analytics
+                </h2>
+                <Link
+                  href="/analytics"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[var(--c-accent-text)] hover:underline"
+                >
+                  <span className="app-gradient-text">Details</span> <ArrowUpRight size={13} />
+                </Link>
+              </div>
+
+              <figure className="relative mt-6">
+                <div
+                  className="pointer-events-none absolute inset-x-0 top-0 flex h-36 flex-col justify-between"
+                  aria-hidden="true"
+                >
+                  <div className="app-gridline" />
+                  <div className="app-gridline" />
+                  <div className="app-gridline" />
+                  <div className="app-gridline" />
+                </div>
+
+                <div className="relative flex h-36 items-end gap-2.5 sm:gap-3">
+                  {weekChain.map((day, i) => {
+                    const isPeak = day.isToday || (day.rate > 0 && day.rate === peakWeeklyRate);
+                    return (
+                      <div key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
+                        <span className="app-mono text-[11px] font-medium text-[var(--c-muted)]">
+                          {day.rate}%
+                        </span>
+                        <div
+                          className="app-bar"
+                          style={{ height: `${Math.max(8, day.rate * 0.78)}%` }}
+                          data-peak={isPeak}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-2.5 flex gap-2.5 sm:gap-3" aria-hidden="true">
+                  {weekChain.map((day, i) => (
+                    <span
+                      key={i}
+                      className={`app-mono flex-1 text-center text-[11px] ${
+                        day.isToday ? 'font-bold app-gradient-text' : 'text-[var(--c-faint)]'
+                      }`}
+                    >
+                      {day.label}
+                    </span>
+                  ))}
+                </div>
+              </figure>
+            </article>
+            )}
+          </div>
+        </section>
+
+        {/* ================= GAMIFICATION COMMAND ROW ================= */}
+        {dashboardPrefs.showGamificationRow && (
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {/* Card 1: Level & XP Progression */}
-          <Link
-            href="/profile"
-            className="group rounded-2xl border border-[var(--c-border)] bg-[var(--c-surface)] p-5 transition-all hover:border-[var(--c-primary)]/50 hover:shadow-md"
-          >
+          {/* Card 1: Player Rank */}
+          <Link href="/profile" className="app-tile group p-5 block">
             <div className="flex items-center justify-between mb-3">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--c-muted)]">Player Rank</span>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#a8fe43]/15 text-[#a8fe43] border border-[#a8fe43]/30" style={fontMono}>
-                LVL {level}
+              <span className="app-mono text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--c-faint)]">
+                Player Rank
+              </span>
+              <span className="app-mono rounded-full border border-[#3ae484]/35 bg-[#3ae484]/12 px-2.5 py-0.5 text-[11px] font-bold">
+                <span className="app-gradient-text">LVL {level}</span>
               </span>
             </div>
-            <div className="flex items-baseline justify-between mb-2">
-              <span className="text-2xl font-bold text-[var(--c-text)]" style={fontMono}>
-                {totalXp.toLocaleString()} <span className="text-xs text-[var(--c-muted)]">XP</span>
+            <div className="flex items-baseline justify-between mb-3">
+              <span className="app-display text-2xl font-semibold text-[var(--c-text)]">
+                {totalXp.toLocaleString()} <span className="text-xs font-normal text-[var(--c-muted)]">XP</span>
               </span>
-              <span className="flex items-center gap-1 text-xs font-semibold text-amber-400" style={fontMono}>
-                <Zap size={14} /> {sparksBalance}
+              <span className="app-mono flex items-center gap-1 text-xs font-semibold text-amber-400">
+                <Zap size={13} /> {sparksBalance}
               </span>
             </div>
-            {/* Progress bar */}
-            <div className="h-1.5 w-full bg-[var(--c-surface-soft)] rounded-full overflow-hidden border border-[var(--c-border)]/40 mb-2">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--c-heat-0)]">
               <div
-                className="h-full rounded-full transition-all duration-500 bg-gradient-to-r from-[var(--c-primary)] to-[#4ADE80]"
-                style={{ width: `${levelProgress}%` }}
+                className="h-full rounded-full transition-all duration-500"
+                style={{ width: `${levelProgress}%`, background: 'var(--c-flame-h)' }}
               />
             </div>
-            <div className="flex justify-between items-center text-[11px] text-[var(--c-muted)]">
-              <span>{levelProgress}% to Level {level + 1}</span>
-              <span className="flex items-center gap-0.5 group-hover:text-[var(--c-primary)] transition-colors">
-                Profile <ChevronRight size={12} />
+            <div className="mt-2.5 flex justify-between items-center text-[11px] text-[var(--c-muted)]">
+              <span>{levelProgress}% to Lv {level + 1}</span>
+              <span className="inline-flex items-center gap-0.5 text-[var(--c-accent-text)] group-hover:translate-x-0.5 transition-transform">
+                <span className="app-gradient-text font-medium">Profile</span> <ChevronRight size={12} />
               </span>
             </div>
           </Link>
 
-          {/* Card 2: Streak Shields & Protection */}
-          <Link
-            href="/habits"
-            className="group rounded-2xl border border-[var(--c-border)] bg-[var(--c-surface)] p-5 transition-all hover:border-blue-500/50 hover:shadow-md"
-          >
+          {/* Card 2: Streak Shields */}
+          <Link href="/habits" className="app-tile group p-5 block">
             <div className="flex items-center justify-between mb-3">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--c-muted)]">Streak Shields</span>
-              <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-500/15 text-blue-400 border border-blue-500/30" style={fontMono}>
-                <Shield size={12} /> {shieldsAvailable} Ready
+              <span className="app-mono text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--c-faint)]">
+                Streak Shields
+              </span>
+              <span className="app-mono flex items-center gap-1 rounded-full border border-sky-400/30 bg-sky-400/10 px-2.5 py-0.5 text-[11px] font-bold text-sky-400">
+                <Shield size={11} /> {shieldsAvailable} Ready
               </span>
             </div>
             <p className="text-sm font-semibold text-[var(--c-text)]">
-              {shieldsAvailable > 0 ? 'Active protection available' : 'No shields in inventory'}
+              {shieldsAvailable > 0 ? 'Protection armed' : 'No shields equipped'}
             </p>
-            <p className="text-xs text-[var(--c-muted)] mt-1 leading-relaxed">
-              Protects any missed daily habit from resetting streak momentum.
+            <p className="mt-1 text-xs text-[var(--c-muted)] leading-relaxed">
+              Automatically guards active streaks from missed check-ins.
             </p>
-            <div className="mt-4 pt-2 border-t border-[var(--c-border)]/40 flex justify-between items-center text-[11px] text-[var(--c-muted)]">
-              <span>{shieldUsages.length} shield{shieldUsages.length === 1 ? '' : 's'} used lifetime</span>
-              <span className="text-blue-400 font-semibold group-hover:underline flex items-center gap-0.5">
+            <div className="mt-3 pt-2.5 border-t border-[var(--c-border)] flex justify-between items-center text-[11px] text-[var(--c-muted)]">
+              <span>{shieldUsages.length} used lifetime</span>
+              <span className="text-sky-400 font-medium inline-flex items-center gap-0.5">
                 Vault <ChevronRight size={12} />
               </span>
             </div>
           </Link>
 
-          {/* Card 3: Active Challenges */}
-          <Link
-            href="/challenges"
-            className="group rounded-2xl border border-[var(--c-border)] bg-[var(--c-surface)] p-5 transition-all hover:border-purple-500/50 hover:shadow-md"
-          >
+          {/* Card 3: Active Quest */}
+          <Link href="/challenges" className="app-tile group p-5 block">
             <div className="flex items-center justify-between mb-3">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--c-muted)]">Active Quest</span>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-500/15 text-purple-400 border border-purple-500/30" style={fontMono}>
+              <span className="app-mono text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--c-faint)]">
+                Active Quest
+              </span>
+              <span className="app-mono rounded-full border border-purple-400/30 bg-purple-400/10 px-2.5 py-0.5 text-[11px] font-bold text-purple-300">
                 Day {GOAL_DAY}/30
               </span>
             </div>
-            <p className="text-sm font-semibold text-[var(--c-text)]">30-Day Consistency Quest</p>
-            <div className="h-1.5 w-full bg-[var(--c-surface-soft)] rounded-full overflow-hidden border border-[var(--c-border)]/40 my-2">
+            <p className="text-sm font-semibold text-[var(--c-text)]">30-Day Consistency</p>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--c-heat-0)] my-3">
               <div
-                className="h-full rounded-full transition-all duration-500 bg-gradient-to-r from-purple-500 to-indigo-400"
+                className="h-full rounded-full transition-all duration-500 bg-gradient-to-r from-purple-400 to-indigo-400"
                 style={{ width: `${goalProgress}%` }}
               />
             </div>
@@ -526,26 +840,24 @@ export default function DashboardPage() {
               <span className="text-amber-400 font-semibold flex items-center gap-1">
                 <Zap size={11} /> +1,500 Sparks
               </span>
-              <span className="text-purple-400 font-semibold group-hover:underline flex items-center gap-0.5">
+              <span className="text-purple-300 font-medium inline-flex items-center gap-0.5">
                 Quests <ChevronRight size={12} />
               </span>
             </div>
           </Link>
 
-          {/* Card 4: Milestones & Badges */}
-          <Link
-            href="/achievements"
-            className="group rounded-2xl border border-[var(--c-border)] bg-[var(--c-surface)] p-5 transition-all hover:border-amber-500/50 hover:shadow-md"
-          >
+          {/* Card 4: Latest Milestone */}
+          <Link href="/achievements" className="app-tile group p-5 block">
             <div className="flex items-center justify-between mb-3">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--c-muted)]">Latest Milestone</span>
+              <span className="app-mono text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--c-faint)]">
+                Milestone
+              </span>
               <span
-                className="px-2.5 py-0.5 rounded-full text-xs font-bold"
+                className="app-mono rounded-full px-2.5 py-0.5 text-[11px] font-bold"
                 style={{
                   color: latestMilestone.color,
                   backgroundColor: `${latestMilestone.color}18`,
                   border: `1px solid ${latestMilestone.color}35`,
-                  ...fontMono,
                 }}
               >
                 {latestMilestone.rarity}
@@ -556,262 +868,57 @@ export default function DashboardPage() {
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border"
                 style={{ borderColor: `${latestMilestone.color}40`, backgroundColor: `${latestMilestone.color}15` }}
               >
-                <latestMilestone.icon size={20} color={latestMilestone.color} />
+                <latestMilestone.icon size={19} color={latestMilestone.color} />
               </div>
               <div className="min-w-0">
-                <h4 className="text-sm font-semibold text-[var(--c-text)] truncate">{latestMilestone.title}</h4>
+                <h3 className="text-sm font-semibold text-[var(--c-text)] truncate">{latestMilestone.title}</h3>
                 <p className="text-xs text-[var(--c-muted)] truncate">{latestMilestone.desc}</p>
               </div>
             </div>
-            <div className="mt-4 pt-2 border-t border-[var(--c-border)]/40 flex justify-between items-center text-[11px] text-[var(--c-muted)]">
-              <span>View Gallery</span>
-              <span className="text-amber-400 font-semibold group-hover:underline flex items-center gap-0.5">
+            <div className="mt-3.5 pt-2.5 border-t border-[var(--c-border)] flex justify-between items-center text-[11px] text-[var(--c-muted)]">
+              <span>Trophy gallery</span>
+              <span className="text-amber-400 font-medium inline-flex items-center gap-0.5">
                 Badges <ChevronRight size={12} />
               </span>
             </div>
           </Link>
         </section>
+        )}
 
-        {/* Suggested Habits (if room) */}
-        {(() => {
-          const availableSuggestions = SUGGESTED_HABITS.filter(
-            (sh) => !computedHabits.some((ch) => ch.title === sh.title)
-          );
-
-          if (availableSuggestions.length === 0 || isLoading) return null;
-
-          return (
-            <section className="rounded-[28px] border border-[var(--c-border)] bg-[var(--c-surface)] p-6 sm:p-8 shadow-sm transition-colors">
-              <h2 className="mb-6 text-xl text-[var(--c-text)]" style={fontDisplay}>
-                Suggested Habits
-              </h2>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {availableSuggestions.map((suggested) => (
-                  <div
-                    key={suggested.title}
-                    className="flex flex-col justify-between rounded-2xl border border-[var(--c-border)] bg-slate-50/70 dark:bg-[var(--c-surface-soft)] p-5 transition-all hover:border-[#a8fe43] hover:shadow-sm"
-                  >
-                    <div>
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#a8fe43] text-[#07140c] dark:bg-[#a8fe43]/15 dark:text-[#a8fe43] mb-3 shadow-xs">
-                        <suggested.icon size={20} />
-                      </div>
-                      <h3 className="font-semibold text-[var(--c-text)]">{suggested.title}</h3>
-                      <p className="mt-1 text-sm text-[var(--c-muted)]">{suggested.description}</p>
-                    </div>
-                    <button
-                      onClick={() => handleAddSuggested(suggested)}
-                      disabled={isCreating}
-                      className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#a8fe43] hover:bg-[#9bf336] active:scale-[0.98] text-[#07140c] border border-[#a8fe43] py-2.5 text-sm font-bold transition-all duration-200 shadow-xs cursor-pointer"
-                    >
-                      <Plus size={16} strokeWidth={2.5} /> Add Habit
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </section>
-          );
-        })()}
-
-        {/* Stats 4-Card Overview */}
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {stats.map((stat) => {
-            const Icon = stat.icon;
-            return (
-              <div
-                key={stat.title}
-                className="overflow-hidden rounded-2xl border border-[var(--c-border)] bg-[var(--c-surface)] shadow-xs transition-all hover:shadow-sm hover:border-[#a8fe43]"
-              >
-                <div className="h-1.5 w-full" style={{ background: stat.accent }} />
-                <div className="flex items-start justify-between p-5">
-                  <div>
-                    <p className="text-xs uppercase tracking-wide font-semibold text-[var(--c-muted)]">{stat.title}</p>
-                    <p className="mt-2 text-3xl font-bold text-[var(--c-text)]" style={fontMono}>
-                      {stat.value}
-                    </p>
-                  </div>
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#a8fe43] text-[#07140c] dark:bg-[#a8fe43]/15 dark:text-[#a8fe43] shadow-xs">
-                    <Icon size={16} />
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Main Grid: Left (Habits & Heatmap) vs Right (Progress & Activity) */}
-        <div className="grid gap-6 lg:grid-cols-3">
-          {/* Left Column (Span 2) */}
-          <div className="space-y-6 lg:col-span-2">
-            {/* Today's Habits - Fully Interactive */}
-            <div className="rounded-2xl border border-[var(--c-border)] bg-[var(--c-surface)] p-6 shadow-sm transition-colors">
-              <div className="mb-6 flex items-center justify-between">
+        {/* ================= HEATMAP & ACTIVITY / SUGGESTIONS ================= */}
+        <section className="grid gap-5 lg:grid-cols-12">
+          {/* Left: Heatmap tracking (mirrors Landing Page Heatmap card) */}
+          {dashboardPrefs.showHeatmap && (
+          <article className="app-tile p-6 sm:p-8 lg:col-span-7 flex flex-col justify-between">
+            <div>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-xl text-[var(--c-text)]" style={fontDisplay}>
-                    Today&rsquo;s Habits
+                  <h2 className="app-display text-2xl font-semibold text-[var(--c-text)]">
+                    Heatmap tracking
                   </h2>
-                  <p className="text-xs text-[var(--c-muted)] mt-0.5">Click any habit to check off or update count</p>
-                </div>
-                <span className="text-xs px-2.5 py-1 rounded-full bg-[var(--c-surface-soft)] font-bold text-[var(--c-primary)]" style={fontMono}>
-                  {completedCount}/{activeCount} Done
-                </span>
-              </div>
-
-              <div className="space-y-3">
-                {computedHabits.length === 0 ? (
-                  <div className="py-12 text-center">
-                    <p className="text-sm text-[var(--c-muted)]">No habits tracking right now.</p>
-                    <Link
-                      href="/habits"
-                      className="inline-flex items-center gap-1.5 mt-3 text-xs font-semibold text-[var(--c-primary)] hover:underline"
-                    >
-                      <Plus size={14} /> Create your first habit
-                    </Link>
-                  </div>
-                ) : (
-                  computedHabits.map((habit) => {
-                    return (
-                      <div
-                        key={habit.id}
-                        onClick={(e) => handleToggleHabit(e, habit)}
-                        className={`rounded-xl border p-4 transition-all duration-200 cursor-pointer ${
-                          habit.completed
-                            ? 'border-[#a8fe43]/80 bg-[#a8fe43]/5 dark:bg-[#a8fe43]/5 shadow-xs'
-                            : 'border-[var(--c-border)] bg-slate-50/70 dark:bg-[var(--c-surface-soft)] hover:border-[#a8fe43]'
-                        }`}
-                      >
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                          <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                            {/* Checkmark Button Trigger */}
-                            <button
-                              type="button"
-                              onClick={(e) => handleToggleHabit(e, habit)}
-                              aria-label={`Toggle ${habit.title}`}
-                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 transition-all ${
-                                habit.completed
-                                  ? 'border-[#a8fe43] bg-[#a8fe43] text-[#07140c] shadow-[0_0_12px_rgba(168,254,67,0.4)]'
-                                  : 'border-slate-300 dark:border-[var(--c-border)] bg-white dark:bg-[var(--c-surface)] text-transparent hover:border-[#a8fe43]'
-                              }`}
-                            >
-                              <Check size={16} strokeWidth={3} className={habit.completed ? 'opacity-100' : 'opacity-0'} />
-                            </button>
-
-                            <div className="min-w-0 flex-1">
-                              <h3
-                                className={`font-semibold text-base transition-colors ${
-                                  habit.completed ? 'line-through text-slate-400 dark:text-[var(--c-muted)]' : 'text-[var(--c-text)]'
-                                }`}
-                              >
-                                {habit.title}
-                              </h3>
-
-                              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--c-muted)]">
-                                <span className="flex items-center gap-1">
-                                  <Flame size={13} className="text-[#a8fe43] fill-[#a8fe43]" />
-                                  {habit.streak} day streak
-                                </span>
-                                {habit.mode === 'flex' && (
-                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--c-primary)]/15 text-[var(--c-primary)]">
-                                    {habit.perWeek || 3}x / wk
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Right Controls: Numeric Counters & Badge */}
-                          <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[var(--c-border)]/40">
-                            {habit.isCount && (
-                              <div
-                                className="flex items-center gap-1.5 bg-[var(--c-surface)] p-1 rounded-xl border border-[var(--c-border)]"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleDecrement(e, habit)}
-                                  disabled={habit.currentVal <= 0}
-                                  className="h-7 w-7 flex items-center justify-center rounded-lg hover:bg-[var(--c-surface-soft)] text-[var(--c-text)] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                                  title="Decrease"
-                                >
-                                  <Minus size={13} />
-                                </button>
-                                <span className="w-10 text-center text-xs font-bold" style={fontMono}>
-                                  {habit.currentVal}/{habit.targetVal}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleIncrement(e, habit)}
-                                  className="h-7 w-7 flex items-center justify-center rounded-lg bg-[var(--c-primary)]/15 text-[var(--c-primary)] hover:bg-[var(--c-primary)]/25 transition-colors font-bold"
-                                  title="Increase"
-                                >
-                                  <Plus size={13} />
-                                </button>
-                              </div>
-                            )}
-
-                            <span
-                              className={`flex-none whitespace-nowrap rounded-full px-3 py-1 text-xs font-bold border transition-colors ${
-                                habit.completed
-                                  ? 'border-[#a8fe43] bg-[#a8fe43] text-[#07140c] shadow-xs dark:border-[#a8fe43]/40 dark:bg-[#a8fe43]/15 dark:text-[#a8fe43]'
-                                  : 'border-slate-200 bg-white text-slate-500 dark:border-[var(--c-border)] dark:bg-[var(--c-surface)] dark:text-[var(--c-muted)]'
-                              }`}
-                            >
-                              {habit.completed ? 'Done ✓' : 'Pending'}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Progress Bar */}
-                        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-200/80 dark:bg-[var(--c-border)]">
-                          <div
-                            className="h-full rounded-full transition-all duration-300"
-                            style={{
-                              width: `${habit.progress}%`,
-                              background: habit.completed ? 'var(--c-flame)' : 'var(--c-primary)',
-                            }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-
-            {/* GitHub-Style Contribution Heatmap */}
-            <div className="rounded-2xl border border-[var(--c-border)] bg-[var(--c-surface)] p-6 shadow-sm transition-colors">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-                <div>
-                  <h2 className="flex items-center gap-2 text-xl text-[var(--c-text)]" style={fontDisplay}>
-                    <CalendarDays size={20} className="text-[#a8fe43]" />
-                    Consistency Heatmap
-                  </h2>
-                  <p className="text-xs text-[var(--c-muted)] mt-0.5">
-                    18-week continuous habit execution timeline
+                  <p className="mt-1 text-sm text-[var(--c-muted)]">
+                    18-week habit execution across {activeDaysCount} active days.
                   </p>
                 </div>
-                <div className="flex items-center gap-4 text-xs font-medium" style={fontMono}>
-                  <span className="text-[var(--c-muted)]">
-                    <strong className="text-[var(--c-text)]">{activeDaysCount}</strong> active days
-                  </span>
-                  <span className="text-[var(--c-muted)]">
+                <div className="app-mono flex items-center gap-3 text-xs text-[var(--c-muted)]">
+                  <span>
                     <strong className="text-[var(--c-text)]">{totalCompletionsCount}</strong> check-ins
                   </span>
-                  <Link href="/analytics" className="text-[var(--c-primary)] hover:underline flex items-center gap-0.5">
-                    Analytics <ArrowUpRight size={13} />
+                  <Link href="/analytics" className="hover:underline inline-flex items-center gap-0.5 text-[var(--c-accent-text)]">
+                    <span className="app-gradient-text font-medium">Analytics</span> <ArrowUpRight size={13} />
                   </Link>
                 </div>
               </div>
 
-              {/* Heatmap Grid Container */}
-              <div className="overflow-x-auto pb-2">
-                <div className="flex gap-1.5 min-w-[560px]">
+              <div className="mt-7 overflow-x-auto pb-2 no-scrollbar">
+                <div className="grid grid-flow-col gap-1.5 min-w-[540px]">
                   {heatmapData.map((week, wIdx) => (
-                    <div key={wIdx} className="flex flex-col gap-1.5">
+                    <div key={wIdx} className="grid grid-rows-7 gap-1.5">
                       {week.map((day, dIdx) => (
                         <div
                           key={`${wIdx}-${dIdx}`}
-                          className="h-3.5 w-3.5 rounded-[3px] transition-all duration-200 hover:ring-2 hover:ring-[var(--c-primary)] hover:scale-125 cursor-pointer"
-                          style={{ backgroundColor: getHeatmapColor(day.level) }}
+                          data-l={day.level}
+                          className="app-cell aspect-square w-full min-w-[14px] transition-transform duration-150 hover:scale-125 hover:ring-2 hover:ring-[#3ae484] cursor-pointer"
                           title={`${day.count} check-in${day.count === 1 ? '' : 's'} on ${day.dateStr}`}
                         />
                       ))}
@@ -819,119 +926,130 @@ export default function DashboardPage() {
                   ))}
                 </div>
               </div>
-
-              {/* Heatmap Legend */}
-              <div className="mt-4 flex items-center justify-between pt-3 border-t border-[var(--c-border)]/50 text-[11px] text-[var(--c-muted)]">
-                <span>Hover cells for completion details</span>
-                <div className="flex items-center gap-1.5">
-                  <span>Less</span>
-                  {[0, 1, 2, 3, 4].map((lvl) => (
-                    <div
-                      key={lvl}
-                      className="h-3 w-3 rounded-[2px]"
-                      style={{ backgroundColor: getHeatmapColor(lvl) }}
-                    />
-                  ))}
-                  <span>More</span>
-                </div>
-              </div>
             </div>
 
-            {/* Recent Activity */}
-            <div className="rounded-2xl border border-[var(--c-border)] bg-[var(--c-surface)] p-6 shadow-sm transition-colors">
-              <h2 className="mb-6 flex items-center gap-2 text-xl text-[var(--c-text)]" style={fontDisplay}>
-                <Activity size={18} className="text-[#a8fe43]" />
-                Recent Activity
-              </h2>
+            <div className="mt-5 flex items-center justify-between pt-4 border-t border-[var(--c-border)] text-xs text-[var(--c-faint)]">
+              <span>Hover any cell for daily count</span>
+              <div className="flex items-center gap-1.5">
+                <span>Less</span>
+                {[0, 1, 2, 3, 4].map((lvl) => (
+                  <span key={lvl} className="app-cell h-3.5 w-3.5" data-l={lvl} />
+                ))}
+                <span>More</span>
+              </div>
+            </div>
+          </article>
+          )}
 
-              <div className="space-y-5">
-                {activity.length === 0 ? (
-                  <p className="text-sm text-[var(--c-muted)]">No recent activity.</p>
-                ) : (
-                  activity.map((item, i) => (
-                    <div key={i} className="relative flex gap-4 pl-1">
-                      {i !== activity.length - 1 && (
-                        <span className="absolute left-[5px] top-4 h-[calc(100%+0.75rem)] w-px bg-slate-200 dark:bg-[var(--c-border)]" />
-                      )}
-                      <span
-                        className="relative z-10 mt-1.5 h-3 w-3 flex-none rounded-full shadow-[0_0_8px_rgba(168,254,67,0.7)]"
-                        style={{ background: '#a8fe43' }}
+          {/* Right: Recent Check-ins + Suggested or CTA */}
+          <div className={`flex flex-col gap-5 ${dashboardPrefs.showHeatmap ? 'lg:col-span-5' : 'lg:col-span-12'}`}>
+            {/* Recent Check-ins styled like Smart Reminders */}
+            <article className="app-tile p-6 sm:p-7">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="app-display flex items-center gap-2 text-xl font-semibold text-[var(--c-text)]">
+                  <Activity className="h-5 w-5 text-[var(--c-accent-text)]" />
+                  Recent activity
+                </h2>
+                <Link href="/profile" className="text-xs text-[var(--c-muted)] hover:text-[var(--c-text)]">
+                  History &rarr;
+                </Link>
+              </div>
+
+              {activity.length === 0 ? (
+                <div className="app-inset p-5 text-center text-sm text-[var(--c-muted)]">
+                  No check-ins logged yet. Tap a habit above to record your first win.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {activity.map((item, i) => (
+                    <div key={i} className="app-note">
+                      <Image
+                        src="/habitly-mark.png"
+                        alt=""
+                        width={40}
+                        height={40}
+                        className="mt-0.5 h-7 w-7 flex-none object-contain"
                       />
-                      <div className="flex flex-1 flex-wrap items-center justify-between gap-x-3">
-                        <p className="text-sm font-medium text-slate-800 dark:text-[var(--c-text)]">{item.text}</p>
-                        <p className="text-xs text-slate-400 dark:text-[var(--c-muted)]" style={fontMono}>
-                          {item.time}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline justify-between gap-2 text-sm">
+                          <span className="font-semibold text-[var(--c-text)] truncate">{item.title}</span>
+                          <span className="app-mono text-xs text-[var(--c-faint)] shrink-0">{item.time}</span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-[var(--c-muted)]">
+                          Completed check-in &middot; +5 Sparks
                         </p>
                       </div>
                     </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
+                  ))}
+                </div>
+              )}
+            </article>
 
-          {/* Right Column (Span 1) */}
-          <div className="space-y-6">
-            {/* Weekly Progress */}
-            <div className="rounded-2xl border border-[var(--c-border)] bg-[var(--c-surface)] p-6 shadow-sm transition-colors">
-              <h2 className="mb-6 flex items-center gap-2 text-lg text-[var(--c-text)]" style={fontDisplay}>
-                <CalendarDays size={18} className="text-[#a8fe43]" />
-                Weekly Progress
-              </h2>
-
-              <div className="flex h-36 items-end gap-2">
-                {weekly.map((value, index) => {
-                  const isToday = index === weekly.length - 1;
-                  return (
-                    <div key={index} className="flex h-full flex-1 flex-col items-center justify-end gap-2">
-                      <div
-                        className="w-full rounded-full transition-all"
-                        style={{
-                          height: `${value}%`,
-                          background: isToday ? 'var(--c-flame)' : 'var(--c-surface-soft)',
-                          border: isToday ? '1.5px solid #a8fe43' : '1px solid var(--c-border)',
-                          boxShadow: isToday ? '0 0 16px -2px rgba(168, 254, 67, 0.6)' : 'none',
-                        }}
-                      />
-                      <span
-                        className={`text-[10px] font-bold ${
-                          isToday
-                            ? 'text-[#07140c] bg-[#a8fe43] dark:text-[#a8fe43] dark:bg-transparent px-1.5 py-0.5 rounded-full'
-                            : 'text-slate-400 dark:text-[var(--c-muted)]'
-                        }`}
-                        style={fontMono}
+            {/* Quick-Add Suggestions OR CTA Banner */}
+            {dashboardPrefs.showSuggestions && (availableSuggestions.length > 0 && !isLoading ? (
+              <article className="app-tile p-6 sm:p-7 flex-1">
+                <div className="flex items-center justify-between mb-3">
+                  <h2 className="app-display flex items-center gap-2 text-lg font-semibold text-[var(--c-text)]">
+                    <Award className="h-4 w-4 text-[var(--c-accent-text)]" />
+                    Quick-add habits
+                  </h2>
+                  <span className="app-mono text-[11px] text-[var(--c-faint)]">1-click setup</span>
+                </div>
+                <div className="space-y-2">
+                  {availableSuggestions.slice(0, 3).map((suggested) => (
+                    <div
+                      key={suggested.title}
+                      className="app-inset flex items-center justify-between gap-3 px-3.5 py-2.5"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex h-8 w-8 flex-none items-center justify-center rounded-lg bg-[#3ae484]/15 text-[var(--c-accent-text)]">
+                          <suggested.icon size={15} />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[var(--c-text)] truncate">{suggested.title}</p>
+                          <p className="text-xs text-[var(--c-muted)] truncate">{suggested.description}</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAddSuggested(suggested)}
+                        disabled={isCreating}
+                        className="app-btn app-btn-primary px-3 py-1.5 text-xs shrink-0"
                       >
-                        {weekDayLabels[index]}
-                      </span>
+                        <Plus size={13} strokeWidth={2.5} /> Add
+                      </button>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Motivation Card */}
-            <div
-              className="relative overflow-hidden rounded-2xl border border-[#a8fe43]/40 dark:border-[var(--c-border-strong)] p-6 shadow-sm transition-colors"
-              style={{
-                background:
-                  'radial-gradient(ellipse 70% 90% at 100% 100%, rgba(168, 254, 67, 0.22), transparent 70%), radial-gradient(ellipse 50% 60% at 85% 20%, rgba(58, 228, 132, 0.12), transparent 70%), var(--c-surface)',
-              }}
-            >
-              <div className="relative z-10">
-                <Sparkles className="mb-4 text-[#a8fe43]" />
-                <p className="text-xl italic leading-snug text-slate-800 dark:text-[var(--c-text)]" style={fontDisplay}>
-                  &ldquo;Small habits, repeated daily, become extraordinary results.&rdquo;
-                </p>
-                <div className="mt-4 pt-4 border-t border-[var(--c-border)]/40 flex items-center justify-between text-xs text-[var(--c-muted)]">
-                  <span>Atomic Habit Principle</span>
-                  <Link href="/challenges" className="text-[#a8fe43] hover:underline font-semibold flex items-center gap-1">
-                    Join Quests &rarr;
+                  ))}
+                </div>
+              </article>
+            ) : (
+              <article className="app-cta p-6 sm:p-7 flex-1 flex flex-col justify-between">
+                <Image
+                  src="/habitly-mark.png"
+                  alt=""
+                  width={180}
+                  height={180}
+                  className="app-flame pointer-events-none absolute -bottom-6 -right-4 h-36 w-auto object-contain opacity-85"
+                  data-lit="true"
+                  aria-hidden="true"
+                />
+                <div className="relative z-10 max-w-[78%]">
+                  <p className="app-mono text-[11px] uppercase tracking-[0.18em] app-gradient-text font-semibold">
+                    Compound Principle
+                  </p>
+                  <p className="app-display mt-2 text-xl font-semibold leading-snug text-[var(--c-text)]">
+                    Small habits, repeated daily, become extraordinary results.
+                  </p>
+                </div>
+                <div className="relative z-10 mt-5">
+                  <Link href="/challenges" className="app-btn app-btn-primary px-4 py-2.5 text-xs">
+                    Explore Quests <ChevronRight size={14} />
                   </Link>
                 </div>
-              </div>
-            </div>
+              </article>
+            ))}
           </div>
-        </div>
+        </section>
       </div>
     </main>
   );

@@ -24,13 +24,42 @@ export const getBaseUrl = (): string => {
   return "/api";
 };
 
+let authToken: string | null = null;
+let tokenResolver: (() => Promise<string | null>) | null = null;
+
+export const setApiAuthToken = (token: string | null) => {
+  authToken = token;
+};
+
+export const setApiTokenResolver = (resolver: () => Promise<string | null>) => {
+  tokenResolver = resolver;
+};
+
 export const api = axios.create({
   withCredentials: true,
 });
 
-api.interceptors.request.use((config) => {
+api.interceptors.request.use(async (config) => {
   if (!config.baseURL) {
     config.baseURL = getBaseUrl();
   }
+
+  let token = authToken;
+  if (!token && tokenResolver && typeof window !== "undefined") {
+    try {
+      token = await tokenResolver();
+      if (token) authToken = token;
+    } catch {
+      // Ignore resolution errors on unauthenticated/public requests
+    }
+  }
+
+  if (token) {
+    config.headers = config.headers || {};
+    if (!config.headers.Authorization) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+  }
+
   return config;
 });

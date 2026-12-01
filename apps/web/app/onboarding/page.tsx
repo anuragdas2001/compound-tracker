@@ -25,7 +25,7 @@ import {
 /*  Data                                                                      */
 /* -------------------------------------------------------------------------- */
 
-const fontDisplay = { fontFamily: "'Fraunces', ui-serif, Georgia, serif" };
+const fontDisplay = { fontFamily: "var(--font-display), ui-sans-serif, system-ui, sans-serif", letterSpacing: "-0.025em" };
 
 const DRAFT_KEY = 'habitly_onboarding_draft';
 const MAX_HABITS = 3;
@@ -1078,14 +1078,14 @@ export default function OnboardingPage() {
                 </div>
 
                 {/* Kickoff Bonus Strip */}
-                <div className="mt-3.5 flex items-center justify-between rounded-xl border border-[var(--c-primary)]/20 bg-[var(--c-primary)]/[0.04] px-4 py-2.5">
+                <div className="mt-3.5 flex items-center justify-between rounded-xl border border-[#3ae484]/25 bg-[#3ae484]/[0.05] px-4 py-2.5">
                   <div className="flex items-center gap-2 text-xs text-white/80">
-                    <Zap size={14} className="text-[var(--c-primary)]" />
+                    <Zap size={14} className="text-[#3ae484]" />
                     <span>Starter Kickoff Reward upon launch:</span>
                   </div>
                   <div className="flex items-center gap-2 text-xs font-bold">
-                    <span className="rounded-full bg-[var(--c-primary)]/15 px-2.5 py-0.5 text-[var(--c-primary)]">
-                      +150 Sparks
+                    <span className="rounded-full bg-[#3ae484]/15 border border-[#3ae484]/30 px-2.5 py-0.5">
+                      <span className="app-gradient-text">+150 Sparks</span>
                     </span>
                     <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-white">
                       +50 XP
@@ -1125,7 +1125,7 @@ export default function OnboardingPage() {
             <button
               type="button"
               onClick={currentStep < STEPS.length ? handleNext : handleComplete}
-              className={`inline-flex cursor-pointer items-center rounded-full bg-[var(--c-primary)] px-7 py-2.5 text-sm sm:text-base font-semibold text-black shadow-[0_4px_20px_rgba(168,254,67,0.25)] transition hover:brightness-110 active:scale-[0.98] ${focusRing}`}
+              className={`app-gradient-btn inline-flex cursor-pointer items-center rounded-full border border-[#3ae484]/60 px-7 py-2.5 text-sm sm:text-base font-semibold text-[#07140c] shadow-[0_4px_20px_rgba(58,228,132,0.28)] transition hover:brightness-110 active:scale-[0.98] ${focusRing}`}
             >
               {currentStep < STEPS.length ? 'Continue' : 'Launch Day 1'}
             </button>

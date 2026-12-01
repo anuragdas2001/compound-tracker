@@ -19,13 +19,17 @@ import { useSession } from "next-auth/react";
 import { useShieldUsages } from "@repo/query/gamification/useGamificationMutations";
 import { useDailyNote } from "@repo/query/habits/useHabits";
 import { useSaveDailyNote, useUpdateProgress } from "@repo/query/habits/useMutations";
+import { useUserSettings } from "@repo/query/users/useUserMutations";
 import { toast } from "react-hot-toast";
 
-import { C, fontDisplay, fontMono, weekDays } from "./constants";
+import Image from "next/image";
+import { weekDays } from "./constants";
+import { getHabitIcon } from "./habit-icons";
 import type { Habit } from "./types";
 import {
   baseMonday,
   getDateValue,
+  getLogicalDate,
   habitStreak,
   isDateCompleted,
   isScheduledToday,
@@ -62,13 +66,21 @@ export function TodayView({
 }: TodayViewProps) {
   const { data: session } = useSession();
   const userId = (session?.user as any)?.id;
+  const dayCutoffHour = (session?.user as any)?.dayCutoffHour ?? 0;
+
   const { data: shieldUsages = [] } = useShieldUsages(userId);
+  const { data: userSettings } = useUserSettings(userId);
+  const streakStyle = userSettings?.streakStyle || "flame";
 
+  const todayDate = useMemo(() => new Date(), []);
   const todayKey = useMemo(() => {
-    return new Date().toISOString().split("T")[0] || "";
-  }, []);
+    const logical = getLogicalDate(new Date(), dayCutoffHour);
+    const y = logical.getFullYear();
+    const m = String(logical.getMonth() + 1).padStart(2, "0");
+    const d = String(logical.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }, [dayCutoffHour]);
 
-  // Persistent Daily Note integration
   const { data: serverNote } = useDailyNote(userId, todayKey);
   const saveNoteMutation = useSaveDailyNote();
   const [noteContent, setNoteContent] = useState("");
@@ -107,37 +119,33 @@ export function TodayView({
     }, 800);
   };
 
-  // Progress mutation for numeric / counter habits
   const updateProgressMutation = useUpdateProgress();
-
-  // Optimistic UI for counter and toggle states
   const [optimisticValues, setOptimisticValues] = useState<Record<string, number>>({});
-
-  const todayDate = useMemo(() => new Date(), []);
 
   const todayHabits = habits.map((h: any) => {
     const isCount = h.goal === "count";
     const targetVal = isCount ? h.target || 1 : 1;
-    const serverVal = getDateValue(h.logs || [], todayDate);
+    const serverVal = getDateValue(h.logs || [], todayDate, dayCutoffHour);
     const currentVal: number =
       (optimisticValues[h.id] !== undefined ? optimisticValues[h.id] : serverVal) ?? 0;
     const done = isCount ? currentVal >= targetVal : currentVal > 0;
-    const scheduled = isScheduledToday(h, todayIndex);
+    const scheduled = isScheduledToday(h, todayIndex, dayCutoffHour);
 
-    // Flex calculations
     let flexProgress = "";
+    let flexMet = false;
     if (h.mode === "flex") {
       const monday = baseMonday(0);
       let weekCount = 0;
       for (let i = 0; i < 7; i++) {
         const d = new Date(monday);
         d.setDate(monday.getDate() + i);
-        if (isDateCompleted(h.logs || [], d, 0, h.target || 1, h.goal || "done")) {
+        if (isDateCompleted(h.logs || [], d, dayCutoffHour, h.target || 1, h.goal || "done")) {
           weekCount++;
         }
       }
       const targetWeekly = h.perWeek || 3;
       flexProgress = `${weekCount}/${targetWeekly} this wk`;
+      flexMet = weekCount >= targetWeekly;
     }
 
     return {
@@ -148,7 +156,8 @@ export function TodayView({
       isCount,
       scheduled,
       flexProgress,
-      streak: habitStreak(h.logs || [], shieldUsages, h.id, 0, h),
+      flexMet,
+      streak: habitStreak(h.logs || [], shieldUsages, h.id, dayCutoffHour, h),
     };
   });
 
@@ -168,6 +177,21 @@ export function TodayView({
     }
   };
 
+  const handleCompleteMini = (e: React.MouseEvent, habit: any) => {
+    e.stopPropagation();
+    if (habit.done) return;
+    setOptimisticValues((prev) => ({ ...prev, [habit.id]: habit.targetVal }));
+    if (habit.isCount) {
+      updateProgressMutation.mutate(
+        { id: habit.id, value: habit.targetVal },
+        { onSuccess: () => toast.success(`2-Min version counts! "${habit.mini}" kept your chain alive.`) }
+      );
+    } else {
+      toggleDay(habit.id);
+      toast.success(`2-Min version completed! "${habit.mini}" kept your chain alive.`);
+    }
+  };
+
   const handleIncrement = (e: React.MouseEvent, habit: any) => {
     e.stopPropagation();
     const nextVal = habit.currentVal + 1;
@@ -183,17 +207,25 @@ export function TodayView({
     updateProgressMutation.mutate({ id: habit.id, value: nextVal });
   };
 
-  const pending = todayHabits.filter((h: any) => (h.scheduled || h.mode === "flex") && !h.done);
+  // Flex habits whose weekly quota is already satisfied move out of Pending into Rest Day (Optional)
+  const pending = todayHabits.filter((h: any) => {
+    if (h.done) return false;
+    if (h.mode === "flex") return !h.flexMet;
+    return h.scheduled;
+  });
   const completed = todayHabits.filter((h: any) => h.done);
-  const restHabits = todayHabits.filter((h: any) => !h.scheduled && h.mode !== "flex" && !h.done);
+  const restHabits = todayHabits.filter((h: any) => {
+    if (h.done) return false;
+    if (h.mode === "flex") return h.flexMet;
+    return !h.scheduled;
+  });
 
   const completedCount = completed.length;
-  const dueCount = todayHabits.filter((h: any) => h.scheduled || h.mode === "flex" || h.done).length;
+  const dueCount = pending.length + completed.length;
   const progress =
     dueCount === 0 ? (todayHabits.length > 0 ? 100 : 0) : Math.round((completedCount / dueCount) * 100);
   const isAllDone = dueCount > 0 && pending.length === 0;
 
-  /* --- Week overview (Mon..Sun) --- */
   const monday = baseMonday(0);
   const weekOverview = weekDays.map((label, i) => {
     const date = new Date(monday);
@@ -209,7 +241,7 @@ export function TodayView({
     const dayTarget = scheduledForDay.length;
     const done = isToday
       ? completedCount
-      : habits.filter((h: any) => isDateCompleted(h.logs || [], date, 0, h.target || 1, h.goal || "done")).length;
+      : habits.filter((h: any) => isDateCompleted(h.logs || [], date, dayCutoffHour, h.target || 1, h.goal || "done")).length;
     const pct = dayTarget === 0 || isFuture ? 0 : Math.min(100, Math.round((done / dayTarget) * 100));
     return { label, date: date.getDate(), isToday, isFuture, done, dayTarget, pct };
   });
@@ -250,144 +282,171 @@ export function TodayView({
     ? "All scheduled habits completed for today. Rest up!"
     : `${pending.length} ${pending.length === 1 ? "habit" : "habits"} left today. Tap one to check it off.`;
 
+  const renderStreakPill = (habit: any) => {
+    if (!habit.streak || habit.streak <= 0) return null;
+    const unit = habit.mode === "flex" ? "w" : "d";
+    if (streakStyle === "numeric") {
+      return (
+        <span
+          className="app-mono inline-flex items-center rounded-[8px] border border-[var(--c-border)] bg-[var(--c-inset)] px-2 py-0.5 text-xs font-bold text-[var(--c-text)]"
+          title={`${habit.streak}-${habit.mode === "flex" ? "week" : "day"} streak`}
+        >
+          {habit.streak}{unit}
+        </span>
+      );
+    }
+    if (streakStyle === "minimal") {
+      return (
+        <span className="app-mono text-xs font-semibold app-gradient-text">
+          {habit.streak}{unit}
+        </span>
+      );
+    }
+    return (
+      <span
+        className="app-mono inline-flex items-center gap-1 rounded-full border border-[#3ae484]/35 bg-[#3ae484]/12 px-2.5 py-0.5 text-xs font-medium text-[var(--c-accent-text)]"
+        title={`${habit.streak}-${habit.mode === "flex" ? "week" : "day"} streak`}
+      >
+        <Flame className="h-3 w-3" />
+        <span className="app-gradient-text font-semibold">
+          {habit.streak}{habit.mode === "flex" ? "w" : ""}
+        </span>
+      </span>
+    );
+  };
+
   const renderRow = (habit: any, isNext = false, isRest = false) => {
     const isCount = habit.isCount;
     const percentDone = Math.min(100, Math.round((habit.currentVal / Math.max(1, habit.targetVal)) * 100));
+    const HabitIcon = getHabitIcon(habit.icon);
+    const flexOptionalRest = habit.mode === "flex" && habit.flexMet && !habit.done;
 
     return (
       <div
         key={habit.id}
         onClick={() => handleToggle(habit)}
-        className={`group relative flex w-full flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border p-4 text-left transition-all duration-200 cursor-pointer ${
-          isRest && !habit.done
+        data-done={habit.done}
+        className={`app-habit group relative flex w-full flex-col sm:flex-row sm:items-center justify-between gap-4 text-left ${
+          isRest && !habit.done && !flexOptionalRest
             ? "cursor-not-allowed opacity-60 border-dashed"
-            : "hover:border-[var(--c-border-hover)] active:scale-[0.99]"
+            : "cursor-pointer active:scale-[0.995]"
         }`}
-        style={{
-          borderColor: isNext ? `${C.primary}55` : C.border,
-          backgroundColor: habit.done ? C.surface : isRest ? "transparent" : C.surfaceSoft,
-        }}
+        style={isNext && !habit.done ? { borderColor: "rgba(58, 228, 132, 0.42)" } : undefined}
       >
-        <div className="flex items-center gap-3.5 min-w-0 flex-1">
-          {/* Completion Checkmark / Circular Trigger */}
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               handleToggle(habit);
             }}
-            disabled={isRest && !habit.done}
+            disabled={isRest && !habit.done && !flexOptionalRest}
             aria-label={`${habit.done ? "Undo" : "Complete"} ${habit.name}`}
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-200 ${
-              habit.done
-                ? ""
-                : isRest
-                ? "border-dashed"
-                : "group-hover:border-[var(--c-primary)] group-hover:bg-[var(--c-primary)]/10"
-            }`}
-            style={{
-              borderColor: habit.done ? C.primary : isRest ? `${C.borderHover}80` : C.borderHover,
-              backgroundColor: habit.done ? C.primary : "transparent",
-            }}
+            data-done={habit.done}
+            className={`app-box mt-0.5 sm:mt-0 ${isRest && !habit.done && !flexOptionalRest ? "border-dashed opacity-50" : "cursor-pointer"}`}
           >
-            <Check
-              className={`h-4 w-4 transition-all duration-200 ${
-                habit.done ? "scale-100 opacity-100" : "scale-75 opacity-0 group-hover:opacity-40"
-              }`}
-              style={{ color: habit.done ? "#06120B" : C.primary }}
-              strokeWidth={3}
-            />
+            <Check className="h-4 w-4" strokeWidth={3} />
           </button>
 
-          {/* Habit Details */}
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
+              <HabitIcon className="h-4 w-4 shrink-0 text-[var(--c-accent-text)] opacity-85" />
               <span
-                className={`truncate font-medium transition-colors ${habit.done ? "line-through text-[var(--c-muted)]" : "text-[var(--c-text)]"}`}
+                className={`truncate text-[15px] font-semibold transition-colors ${
+                  habit.done
+                    ? "line-through text-[var(--c-muted)] decoration-[var(--c-faint)]"
+                    : "text-[var(--c-text)]"
+                }`}
               >
                 {habit.name}
               </span>
 
+              {habit.category && (
+                <span className="shrink-0 rounded-full border border-[var(--c-border)] bg-[var(--c-inset)] px-2 py-0.5 text-[10px] font-medium text-[var(--c-muted)]">
+                  {habit.category}
+                </span>
+              )}
+
               {isNext && (
-                <span
-                  className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider"
-                  style={{ backgroundColor: `${C.primary}1A`, color: C.primary, ...fontMono }}
-                >
-                  Up next
+                <span className="app-mono shrink-0 rounded-full border border-[#3ae484]/35 bg-[#3ae484]/12 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider">
+                  <span className="app-gradient-text">Up next</span>
                 </span>
               )}
 
               {habit.mode === "flex" && (
-                <span
-                  className="shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold"
-                  style={{ borderColor: `${C.primary}40`, backgroundColor: `${C.primary}15`, color: C.primary, ...fontMono }}
-                >
-                  {habit.flexProgress}
+                <span className="app-mono shrink-0 rounded-full border border-[#3ae484]/35 bg-[#3ae484]/12 px-2 py-0.5 text-[10px] font-semibold">
+                  <span className="app-gradient-text">{habit.flexProgress} {habit.flexMet ? "✓ Goal Met" : ""}</span>
                 </span>
               )}
 
               {isRest && (
-                <span
-                  className="shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider"
-                  style={{ borderColor: C.border, backgroundColor: C.surface, color: C.muted, ...fontMono }}
-                >
-                  Rest day
+                <span className="app-mono shrink-0 rounded-full border border-[var(--c-border)] bg-[var(--c-inset)] px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-[var(--c-muted)]">
+                  {flexOptionalRest ? "Weekly Target Met" : "Rest day"}
                 </span>
               )}
             </div>
 
-            {/* Target & Progress bar for numeric counter habits */}
-            {isCount ? (
+            {habit.why && !habit.done && (
+              <p className="mt-1 text-xs italic text-[var(--c-muted)] line-clamp-1">
+                &ldquo;{habit.why}&rdquo;
+              </p>
+            )}
+
+            {isCount && (
               <div className="mt-2 space-y-1.5 max-w-xs">
-                <div className="flex items-center justify-between text-xs font-medium" style={fontMono}>
-                  <span style={{ color: habit.done ? C.primary : C.muted }}>
+                <div className="app-mono flex items-center justify-between text-xs font-medium">
+                  <span className={habit.done ? "app-gradient-text font-semibold" : "text-[var(--c-muted)]"}>
                     {habit.currentVal} / {habit.targetVal} {habit.unit || "units"}
                   </span>
-                  <span style={{ color: C.muted }}>{percentDone}%</span>
+                  <span className="text-[var(--c-muted)]">{percentDone}%</span>
                 </div>
-                <div className="h-1.5 w-full bg-[var(--c-surface)] rounded-full overflow-hidden border border-[var(--c-border)]/60">
+                <div className="h-1.5 w-full bg-[var(--c-heat-0)] rounded-full overflow-hidden">
                   <div
                     className="h-full rounded-full transition-all duration-300"
                     style={{
                       width: `${percentDone}%`,
-                      backgroundColor: habit.done ? C.primary : "var(--c-primary)",
+                      background: "var(--c-flame-h)",
                     }}
                   />
                 </div>
               </div>
-            ) : habit.category ? (
-              <span className="mt-1 flex items-center gap-1 text-xs" style={{ color: C.muted }}>
-                <Zap className="h-3 w-3 text-[var(--c-primary)]" />
-                {habit.category}
-              </span>
-            ) : null}
+            )}
           </div>
         </div>
 
-        {/* Right Action Area */}
-        <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[var(--c-border)]/50">
-          {/* Numeric Increment / Decrement Counter Buttons */}
-          {isCount && !isRest && (
+        <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[var(--c-border)]">
+          {habit.mini && !habit.done && !isRest && (
+            <button
+              type="button"
+              onClick={(e) => handleCompleteMini(e, habit)}
+              title={`Hard day fallback: ${habit.mini} (counts toward streak)`}
+              className="rounded-[10px] border border-dashed border-[var(--c-border-strong)] bg-[var(--c-inset)] px-2.5 py-1 text-[11px] font-medium text-[var(--c-muted)] hover:border-[var(--c-accent-text)] hover:text-[var(--c-text)] transition-colors"
+            >
+              2-Min: {habit.mini}
+            </button>
+          )}
+
+          {isCount && (!isRest || flexOptionalRest) && (
             <div
-              className="flex items-center gap-1.5 bg-[var(--c-surface)] p-1 rounded-xl border border-[var(--c-border)]"
+              className="flex items-center gap-1 bg-[var(--c-inset)] p-1 rounded-[11px] border border-[var(--c-border)]"
               onClick={(e) => e.stopPropagation()}
             >
               <button
                 type="button"
                 onClick={(e) => handleDecrement(e, habit)}
                 disabled={habit.currentVal <= 0}
-                className="h-7 w-7 flex items-center justify-center rounded-lg hover:bg-[var(--c-surface-soft)] text-[var(--c-text)] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                className="h-7 w-7 flex items-center justify-center rounded-lg hover:bg-[var(--c-surface-soft)] text-[var(--c-text)] disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 title="Decrease count"
               >
                 <Minus size={13} />
               </button>
-              <span className="w-8 text-center text-xs font-bold" style={fontMono}>
+              <span className="app-mono w-8 text-center text-xs font-bold text-[var(--c-text)]">
                 {habit.currentVal}
               </span>
               <button
                 type="button"
                 onClick={(e) => handleIncrement(e, habit)}
-                className="h-7 w-7 flex items-center justify-center rounded-lg bg-[var(--c-primary)]/15 text-[var(--c-primary)] hover:bg-[var(--c-primary)]/25 transition-colors font-bold"
+                className="h-7 w-7 flex items-center justify-center rounded-lg bg-[#3ae484]/15 text-[var(--c-accent-text)] hover:bg-[#3ae484]/25 transition-colors font-bold cursor-pointer"
                 title="Increase count"
               >
                 <Plus size={13} />
@@ -395,20 +454,10 @@ export function TodayView({
             </div>
           )}
 
-          {/* Streak Badge */}
-          {habit.streak > 0 && (
-            <span
-              className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium"
-              style={{ borderColor: `${C.primary}33`, backgroundColor: `${C.primary}1A`, color: C.primary }}
-              title={`${habit.streak}-streak`}
-            >
-              <Flame className="h-3 w-3" />
-              {habit.streak}
-            </span>
-          )}
+          {renderStreakPill(habit)}
 
           {!habit.done && !isRest && (
-            <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-amber-400/10 px-2 py-0.5 text-xs font-semibold text-amber-400">
+            <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-amber-400/12 px-2.5 py-0.5 text-xs font-semibold text-amber-400">
               <Sparkles className="h-3 w-3" />+5
             </span>
           )}
@@ -418,74 +467,83 @@ export function TodayView({
   };
 
   return (
-    <div className="mx-auto grid max-w-7xl gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-      {/* ================= LEFT COLUMN ================= */}
-      <div className="space-y-8">
-        {/* SUMMARY CARD */}
-        <section
-          className="flex items-center justify-between gap-6 rounded-[28px] border p-6 sm:p-8"
-          style={{ borderColor: C.border, backgroundColor: C.surface }}
-        >
-          <div className="min-w-0">
-            <div className="mb-2 flex items-center gap-2" style={{ color: C.muted }}>
-              <GreetingIcon className="h-5 w-5" />
-              <span className="text-xs font-medium uppercase tracking-[0.2em]" style={fontMono}>
-                {greeting} · {dateLabel}
-              </span>
+    <div className="mx-auto grid max-w-7xl gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="space-y-6">
+        <section className="app-spotlight p-6 sm:p-8">
+          <div className="flex items-center justify-between gap-6">
+            <div className="min-w-0">
+              <div className="mb-2.5 flex items-center gap-2 text-[var(--c-muted)]">
+                <GreetingIcon className="h-4 w-4 text-[var(--c-accent-text)]" />
+                <span className="app-mono text-[11px] font-medium uppercase tracking-[0.2em]">
+                  {greeting} · {dateLabel}
+                </span>
+              </div>
+              <h1 className="app-display text-3xl font-bold tracking-[-0.03em] text-[var(--c-text)] sm:text-4xl">
+                {headline}
+              </h1>
+              <p className="mt-2 text-sm sm:text-base text-[var(--c-muted)]">
+                {habits.length === 0 ? "Add your first habit to get started." : subline}
+              </p>
             </div>
-            <h1
-              className="text-3xl font-semibold tracking-tight sm:text-4xl"
-              style={{ color: C.text, ...fontDisplay }}
-            >
-              {headline}
-            </h1>
-            <p className="mt-2 text-sm sm:text-base" style={{ color: C.muted }}>
-              {habits.length === 0 ? "Add your first habit to get started." : subline}
-            </p>
+
+            <div className="relative flex h-26 w-26 shrink-0 items-center justify-center sm:h-30 sm:w-30">
+              <svg className="h-full w-full -rotate-90 transform" viewBox="0 0 100 100">
+                <defs>
+                  <linearGradient id="todayFlameGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#b4ff3a" />
+                    <stop offset="58%" stopColor="#3ae484" />
+                    <stop offset="100%" stopColor="#14b87e" />
+                  </linearGradient>
+                </defs>
+                <circle strokeWidth="8" cx="50" cy="50" r={radius} fill="transparent" stroke="var(--c-border)" />
+                <circle
+                  strokeWidth="8"
+                  strokeLinecap="round"
+                  cx="50"
+                  cy="50"
+                  r={radius}
+                  fill="transparent"
+                  stroke="url(#todayFlameGrad)"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={strokeDashoffset}
+                  className="transition-all duration-700 ease-out"
+                />
+              </svg>
+              <div className="absolute flex flex-col items-center justify-center">
+                <span className="app-mono text-2xl font-bold text-[var(--c-text)]">
+                  {progress}%
+                </span>
+                <span className="app-mono text-[10px] text-[var(--c-muted)]">
+                  {completedCount}/{dueCount}
+                </span>
+              </div>
+            </div>
           </div>
 
-          <div className="relative flex h-28 w-28 shrink-0 items-center justify-center sm:h-32 sm:w-32">
-            <svg className="h-full w-full -rotate-90 transform" viewBox="0 0 100 100">
-              <circle strokeWidth="8" cx="50" cy="50" r={radius} fill="transparent" stroke={C.border} />
-              <circle
-                strokeWidth="8"
-                strokeLinecap="round"
-                cx="50"
-                cy="50"
-                r={radius}
-                fill="transparent"
-                stroke={isAllDone ? C.light : C.primary}
-                strokeDasharray={circumference}
-                strokeDashoffset={strokeDashoffset}
-                className="transition-all duration-700 ease-out"
-              />
-            </svg>
-            <div className="absolute flex flex-col items-center justify-center">
-              <span className="text-2xl font-bold" style={{ color: C.text, ...fontMono }}>
-                {progress}%
-              </span>
-              <span className="text-[10px]" style={{ color: C.muted, ...fontMono }}>
-                {completedCount}/{dueCount}
-              </span>
+          {dueCount > 0 && (
+            <div className="mt-6 flex gap-1.5">
+              {Array.from({ length: dueCount }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="app-seg"
+                  data-on={idx < completedCount}
+                />
+              ))}
             </div>
-          </div>
+          )}
         </section>
 
-        {/* HABITS */}
         <section className="space-y-6">
           {habits.length === 0 ? (
-            <div
-              className="rounded-2xl border border-dashed p-10 text-center"
-              style={{ borderColor: C.border, backgroundColor: C.surface, color: C.muted }}
-            >
-              <Target className="mx-auto mb-3 h-8 w-8" style={{ color: C.primary }} />
-              <p style={{ color: C.text }}>No habits yet</p>
+            <div className="app-tile border-dashed p-10 text-center text-[var(--c-muted)]">
+              <Target className="mx-auto mb-3 h-8 w-8 text-[var(--c-accent-text)]" />
+              <p className="app-display text-lg font-semibold text-[var(--c-text)]">No habits yet</p>
               <p className="mt-1 text-sm">Add your first habit to start your routine.</p>
               {onAddHabit && (
                 <button
+                  type="button"
                   onClick={onAddHabit}
-                  className="mt-5 inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition hover:opacity-90"
-                  style={{ backgroundColor: C.primary, color: "#06120B" }}
+                  className="app-btn app-btn-primary mt-5 px-5 py-2.5 text-sm"
                 >
                   <Plus className="h-4 w-4" />
                   Add a habit
@@ -495,20 +553,14 @@ export function TodayView({
           ) : (
             <>
               {isAllDone && (
-                <div
-                  className="flex flex-col items-center justify-center rounded-2xl border p-10 text-center"
-                  style={{ borderColor: C.border, backgroundColor: C.surface }}
-                >
-                  <div
-                    className="mb-4 flex h-16 w-16 items-center justify-center rounded-full"
-                    style={{ backgroundColor: `${C.primary}1A` }}
-                  >
-                    <Trophy className="h-8 w-8" style={{ color: C.primary }} />
+                <div className="app-tile flex flex-col items-center justify-center p-10 text-center">
+                  <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full border border-[#a8fe43]/30 bg-[#a8fe43]/12">
+                    <Trophy className="h-8 w-8 text-[var(--c-accent-text)]" />
                   </div>
-                  <h3 className="mb-2 text-xl font-bold" style={{ color: C.text, ...fontDisplay }}>
+                  <h3 className="app-display mb-2 text-xl font-bold text-[var(--c-text)]">
                     Perfect Day
                   </h3>
-                  <p className="text-sm" style={{ color: C.muted }}>
+                  <p className="text-sm text-[var(--c-muted)]">
                     Everything scheduled for today is done. Come back tomorrow to keep the chain going.
                   </p>
                 </div>
@@ -516,10 +568,7 @@ export function TodayView({
 
               {pending.length > 0 && (
                 <div className="space-y-3">
-                  <h3
-                    className="text-xs font-semibold uppercase tracking-[0.2em]"
-                    style={{ color: C.muted, ...fontMono }}
-                  >
+                  <h3 className="app-mono text-xs font-semibold uppercase tracking-[0.2em] text-[var(--c-muted)]">
                     To do · {pending.length}
                   </h3>
                   {pending.map((h: any, i: number) => renderRow(h, i === 0, false))}
@@ -529,13 +578,10 @@ export function TodayView({
               {completed.length > 0 && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <h3
-                      className="text-xs font-semibold uppercase tracking-[0.2em]"
-                      style={{ color: C.muted, ...fontMono }}
-                    >
+                    <h3 className="app-mono text-xs font-semibold uppercase tracking-[0.2em] text-[var(--c-muted)]">
                       Completed · {completed.length}
                     </h3>
-                    <span className="text-xs" style={{ color: `${C.muted}99` }}>
+                    <span className="text-xs text-[var(--c-faint)]">
                       Tap to undo or edit count
                     </span>
                   </div>
@@ -546,14 +592,11 @@ export function TodayView({
               {restHabits.length > 0 && (
                 <div className="space-y-3 pt-2">
                   <div className="flex items-center justify-between">
-                    <h3
-                      className="text-xs font-semibold uppercase tracking-[0.2em]"
-                      style={{ color: C.muted, ...fontMono }}
-                    >
-                      Rest Day · {restHabits.length}
+                    <h3 className="app-mono text-xs font-semibold uppercase tracking-[0.2em] text-[var(--c-muted)]">
+                      Rest / Weekly Target Met · {restHabits.length}
                     </h3>
-                    <span className="text-xs" style={{ color: `${C.muted}99` }}>
-                      Not scheduled for today
+                    <span className="text-xs text-[var(--c-faint)]">
+                      Optional today
                     </span>
                   </div>
                   {restHabits.map((h: any) => renderRow(h, false, true))}
@@ -562,9 +605,9 @@ export function TodayView({
 
               {onAddHabit && (
                 <button
+                  type="button"
                   onClick={onAddHabit}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed p-4 text-sm font-medium transition hover:border-[var(--c-border-hover)] hover:text-[var(--c-text)]"
-                  style={{ borderColor: C.border, color: C.muted }}
+                  className="flex w-full items-center justify-center gap-2 rounded-[18px] border border-dashed border-[var(--c-border)] bg-[var(--c-inset)] p-4 text-sm font-medium text-[var(--c-muted)] transition hover:border-[var(--c-border-strong)] hover:text-[var(--c-text)] cursor-pointer"
                 >
                   <Plus className="h-4 w-4" />
                   Add a habit
@@ -574,16 +617,12 @@ export function TodayView({
           )}
         </section>
 
-        {/* DAILY REFLECTION - PERSISTED IN DATABASE */}
         <section>
-          <div
-            className="rounded-2xl border p-6"
-            style={{ borderColor: C.border, backgroundColor: C.surface }}
-          >
+          <div className="app-tile p-6">
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <MessageSquare className="h-4 w-4" style={{ color: C.primary }} />
-                <h3 className="text-sm font-semibold" style={{ color: C.text }}>
+                <MessageSquare className="h-4 w-4 text-[var(--c-accent-text)]" />
+                <h3 className="app-display text-base font-bold text-[var(--c-text)]">
                   Daily Reflection
                 </h3>
               </div>
@@ -592,9 +631,9 @@ export function TodayView({
                   <span className="text-xs text-amber-400 animate-pulse font-medium">Saving...</span>
                 )}
                 {saveStatus === "saved" && (
-                  <span className="text-xs text-[var(--c-primary)] font-medium">Saved to database ✓</span>
+                  <span className="text-xs app-gradient-text font-medium">Saved to database ✓</span>
                 )}
-                <span className="text-xs" style={{ color: `${C.muted}99`, ...fontMono }}>
+                <span className="app-mono text-xs text-[var(--c-faint)]">
                   {noteContent.length}/280
                 </span>
               </div>
@@ -604,90 +643,80 @@ export function TodayView({
               maxLength={280}
               onChange={(e) => handleNoteChange(e.target.value)}
               placeholder="How did today feel? Any blockers or wins? (Persisted to your journal)"
-              className="h-24 w-full resize-none rounded-xl border p-3 text-sm outline-none transition-colors focus:border-[var(--c-primary)]/60"
-              style={{ borderColor: C.border, backgroundColor: C.surfaceSoft, color: C.text }}
+              className="h-24 w-full resize-none rounded-[14px] border border-[var(--c-border)] bg-[var(--c-inset)] p-3.5 text-sm text-[var(--c-text)] outline-none transition-colors focus:border-[var(--c-accent-text)]/60"
             />
           </div>
         </section>
       </div>
 
-      {/* ================= RIGHT COLUMN ================= */}
       <aside className="space-y-6">
-        {/* THIS WEEK */}
-        <section
-          className="rounded-2xl border p-5"
-          style={{ borderColor: C.border, backgroundColor: C.surface }}
-        >
+        <section className="app-tile p-5">
           <div className="mb-4 flex items-center justify-between">
-            <h3
-              className="text-xs font-semibold uppercase tracking-[0.2em]"
-              style={{ color: C.muted, ...fontMono }}
-            >
-              This week
-            </h3>
-            <span className="text-xs" style={{ color: C.muted, ...fontMono }}>
+            <div className="flex items-center gap-2">
+              <Flame className="h-4 w-4 text-[var(--c-accent-text)]" />
+              <h3 className="app-display text-base font-bold text-[var(--c-text)]">
+                Daily streaks
+              </h3>
+            </div>
+            <span className="app-mono text-xs font-semibold app-gradient-text">
               {weekRate}%
             </span>
           </div>
-          <div className="grid grid-cols-7 gap-1">
+          <div className="grid grid-cols-7 gap-1.5">
             {weekOverview.map((d) => {
               const full = d.pct === 100 && d.dayTarget > 0;
+              const partial = !full && !d.isFuture && d.pct > 0;
               return (
-                <div
-                  key={d.label}
-                  className={`flex flex-col items-center gap-1.5 ${d.isFuture ? "opacity-40" : ""}`}
-                >
+                <div key={d.label} className={`flex flex-col items-center gap-1.5 ${d.isFuture ? "opacity-40" : ""}`}>
+                  <div
+                    className={`flex h-9 w-9 items-center justify-center rounded-full text-[11px] font-semibold transition-all ${
+                      full
+                        ? "text-[#07140c] shadow-[0_6px_16px_rgba(58,228,132,0.22)]"
+                        : d.isToday
+                        ? "border border-[#3ae484]/60 bg-[var(--c-inset)] shadow-[0_0_16px_rgba(58,228,132,0.2)]"
+                        : partial
+                        ? "border border-[#3ae484]/45 bg-[#3ae484]/15 text-[var(--c-accent-text)]"
+                        : "border border-[var(--c-border)] bg-[var(--c-inset)] text-[var(--c-muted)]"
+                    }`}
+                    style={full ? { background: "var(--c-flame)" } : undefined}
+                    title={`${d.label}: ${d.done}/${d.dayTarget} done`}
+                  >
+                    {full ? (
+                      <Check className="h-4 w-4" strokeWidth={3} />
+                    ) : d.isToday ? (
+                      <Image src="/habitly-mark.png" alt="Today" width={16} height={16} className="h-4 w-4 object-contain" />
+                    ) : (
+                      <span className="app-mono">{d.date}</span>
+                    )}
+                  </div>
                   <span
-                    className="text-[10px] uppercase"
-                    style={{ color: d.isToday ? C.primary : C.muted, ...fontMono }}
+                    className={`app-mono text-[10px] uppercase font-medium ${
+                      d.isToday ? "app-gradient-text font-semibold" : "text-[var(--c-muted)]"
+                    }`}
                   >
                     {d.label.slice(0, 1)}
                   </span>
-                  <div
-                    className="h-9 w-9 rounded-full p-[3px] transition-all"
-                    style={{
-                      background: `conic-gradient(${C.primary} ${d.pct * 3.6}deg, ${C.border} 0deg)`,
-                      boxShadow: d.isToday ? `0 0 0 2px ${C.surface}, 0 0 0 3px ${C.primary}` : "none",
-                    }}
-                    title={`${d.done}/${d.dayTarget} done`}
-                  >
-                    <div
-                      className="flex h-full w-full items-center justify-center rounded-full text-[11px] font-medium"
-                      style={{
-                        backgroundColor: full ? C.primary : C.surface,
-                        color: full ? "#06120B" : d.isToday ? C.text : C.muted,
-                        ...fontMono,
-                      }}
-                    >
-                      {full ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : d.date}
-                    </div>
-                  </div>
                 </div>
               );
             })}
           </div>
         </section>
 
-        {/* QUICK STATS */}
         <section className="grid grid-cols-2 gap-3">
           {[
-            { label: "Best streak", value: `${bestStreak}d`, icon: Flame, color: C.primary },
-            { label: "Perfect days", value: String(perfectDays), icon: Trophy, color: C.light },
-            { label: "Week check-ins", value: String(weekCheckins), icon: CalendarCheck, color: C.pale },
-            { label: "Sparks today", value: `+${completedCount * 5}`, icon: Sparkles, color: "#FBBF24" },
+            { label: "Best streak", value: `${bestStreak}`, icon: Flame, colorClass: "text-[var(--c-accent-text)]" },
+            { label: "Perfect days", value: String(perfectDays), icon: Trophy, colorClass: "text-[#3ae484]" },
+            { label: "Week check-ins", value: String(weekCheckins), icon: CalendarCheck, colorClass: "text-emerald-400" },
+            { label: "Sparks today", value: `+${completedCount * 5}`, icon: Sparkles, colorClass: "text-amber-400" },
           ].map((s) => {
             const Icon = s.icon;
             return (
-              <div
-                key={s.label}
-                className="rounded-2xl border p-4"
-                style={{ borderColor: C.border, backgroundColor: C.surface }}
-              >
-                <Icon className="h-4 w-4" style={{ color: s.color }} />
-                <p className="mt-3 text-2xl" style={{ color: C.text, ...fontMono }}>
+              <div key={s.label} className="app-tile p-4">
+                <Icon className={`h-4 w-4 ${s.colorClass}`} />
+                <p className="app-display mt-3 text-2xl font-bold text-[var(--c-text)]">
                   {s.value}
                 </p>
-                <p className="mt-0.5 text-[11px] uppercase tracking-wide" style={{ color: C.muted }}>
+                <p className="app-mono mt-0.5 text-[10px] uppercase tracking-wider text-[var(--c-muted)]">
                   {s.label}
                 </p>
               </div>
@@ -695,21 +724,14 @@ export function TodayView({
           })}
         </section>
 
-        {/* DAILY TIP */}
-        <section
-          className="rounded-2xl border p-5"
-          style={{ borderColor: `${C.primary}33`, backgroundColor: `${C.primary}0D` }}
-        >
+        <section className="app-cta p-5">
           <div className="mb-2 flex items-center gap-2">
-            <Zap className="h-4 w-4" style={{ color: C.primary }} />
-            <h3
-              className="text-xs font-semibold uppercase tracking-[0.2em]"
-              style={{ color: C.primary, ...fontMono }}
-            >
+            <Zap className="h-4 w-4 text-[var(--c-accent-text)]" />
+            <h3 className="app-mono text-[11px] font-semibold uppercase tracking-[0.2em] app-gradient-text">
               Tip of the day
             </h3>
           </div>
-          <p className="text-sm leading-relaxed" style={{ color: C.text, ...fontDisplay }}>
+          <p className="text-sm leading-relaxed text-[var(--c-text)]">
             {tip}
           </p>
         </section>

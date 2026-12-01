@@ -3,6 +3,16 @@ import { gamificationService } from "@repo/services/gamificationService";
 import { gamificationQueryKeys } from "./queryKeys";
 import { habitQueryKeys } from "../habits/queryKeys";
 
+export const useStoreItems = () => {
+  return useQuery({
+    queryKey: gamificationQueryKeys.storeItems(),
+    queryFn: async () => {
+      const response = await gamificationService.getStoreItems();
+      return response.data;
+    },
+  });
+};
+
 export const useShieldUsages = (userId?: string) => {
   return useQuery({
     queryKey: gamificationQueryKeys.shieldUsages(userId),
@@ -62,18 +72,17 @@ export const usePurchaseItem = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: { userId: string; itemType: string; cost: number }) =>
+    mutationFn: (data: { userId?: string; itemType: string; cost?: number }) =>
       gamificationService.purchaseItem(data),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.summary(variables.userId),
+        queryKey: gamificationQueryKeys.all,
       });
-      queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.inventory(variables.userId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.ledger(variables.userId),
-      });
+      if (variables.userId) {
+        queryClient.invalidateQueries({
+          queryKey: gamificationQueryKeys.summary(variables.userId),
+        });
+      }
     },
   });
 };
@@ -82,17 +91,11 @@ export const useActivateBoost = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: { userId: string; powerUpType: string; durationHours?: number; multiplier?: number }) =>
+    mutationFn: (data: { userId?: string; powerUpType: string; durationHours?: number; multiplier?: number }) =>
       gamificationService.activateBoost(data),
-    onSuccess: (_, variables) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.summary(variables.userId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.inventory(variables.userId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.ledger(variables.userId),
+        queryKey: gamificationQueryKeys.all,
       });
     },
   });
@@ -102,20 +105,11 @@ export const useUseStreakShield = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: { userId: string; habitId?: string; missedDate: string; itemType?: string }) =>
+    mutationFn: (data: { userId?: string; habitId?: string; missedDate: string; itemType?: string }) =>
       gamificationService.useStreakShield(data),
-    onSuccess: (_, variables) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.summary(variables.userId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.shieldUsages(variables.userId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.inventory(variables.userId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.ledger(variables.userId),
+        queryKey: gamificationQueryKeys.all,
       });
       queryClient.invalidateQueries({
         queryKey: habitQueryKeys.all,
@@ -129,18 +123,9 @@ export const useAutoProtectStreaks = () => {
 
   return useMutation({
     mutationFn: (userId: string) => gamificationService.autoProtectStreaks(userId),
-    onSuccess: (_, userId) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.summary(userId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.shieldUsages(userId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.inventory(userId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.ledger(userId),
+        queryKey: gamificationQueryKeys.all,
       });
       queryClient.invalidateQueries({
         queryKey: habitQueryKeys.all,
@@ -153,20 +138,11 @@ export const useRecoverStreak = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: { userId: string; habitId: string; missedDate: string }) =>
+    mutationFn: (data: { userId?: string; habitId: string; missedDate: string }) =>
       gamificationService.recoverStreak(data),
-    onSuccess: (_, variables) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.summary(variables.userId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.shieldUsages(variables.userId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.inventory(variables.userId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.ledger(variables.userId),
+        queryKey: gamificationQueryKeys.all,
       });
       queryClient.invalidateQueries({
         queryKey: habitQueryKeys.all,
@@ -179,17 +155,11 @@ export const useClaimChallenge = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: { userId: string; challengeKey: string }) =>
+    mutationFn: (data: { userId?: string; challengeKey: string }) =>
       gamificationService.claimChallenge(data),
-    onSuccess: (_, variables) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.summary(variables.userId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.challenges(variables.userId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: gamificationQueryKeys.ledger(variables.userId),
+        queryKey: gamificationQueryKeys.all,
       });
     },
   });

@@ -10,6 +10,8 @@ export const useCreateHabit = () => {
       title: string;
       description?: string;
       color?: string;
+      icon?: string;
+      category?: string;
       userId?: string;
       mode?: string;
       days?: number[];
@@ -114,6 +116,8 @@ export const useUpdateHabit = () => {
         title?: string;
         description?: string;
         color?: string;
+        icon?: string;
+        category?: string;
         mode?: string;
         days?: number[];
         perWeek?: number;

@@ -1,9 +1,9 @@
 import { IsNotEmpty, IsNumber, IsOptional, IsString } from "class-validator";
 
 export class ActivateBoostDto {
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  userId!: string;
+  userId?: string;
 
   @IsNotEmpty()
   @IsString()
@@ -17,4 +17,3 @@ export class ActivateBoostDto {
   @IsNumber()
   durationHours?: number;
 }
-

@@ -8,25 +8,20 @@ export function CustomToaster() {
     <Toaster position="top-right">
       {(t) => (
         <div
-          className="flex items-start gap-4 rounded-2xl border px-5 py-4 shadow-2xl max-w-sm"
+          className="flex items-start gap-3.5 rounded-[18px] border border-[var(--c-border-strong)] bg-[var(--c-surface-soft)] px-4 py-3.5 shadow-2xl max-w-sm backdrop-blur-xl"
           style={{
-            backgroundColor: 'var(--c-surface-soft)',
-            borderColor: 'var(--c-primary)',
-            boxShadow: '0 12px 40px -10px var(--c-glow)',
+            boxShadow: '0 18px 36px -18px rgba(0, 0, 0, 0.75)',
             animation: t.visible
               ? 'slideInRight 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards'
               : 'slideOutRight 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards',
           }}
         >
           <div className="shrink-0 mt-0.5">
-            {t.type === 'error' && <AlertCircle className="h-5 w-5 text-red-500 drop-shadow-sm" />}
-            {t.type === 'success' && <CheckCircle2 className="h-5 w-5 text-[var(--c-primary)] drop-shadow-sm" />}
-            {t.type === 'loading' && <Loader2 className="h-5 w-5 animate-spin text-[var(--c-primary)]" />}
+            {t.type === 'error' && <AlertCircle className="h-5 w-5 text-red-400" />}
+            {t.type === 'success' && <CheckCircle2 className="h-5 w-5 text-[var(--c-accent-text)]" />}
+            {t.type === 'loading' && <Loader2 className="h-5 w-5 animate-spin text-[var(--c-accent-text)]" />}
           </div>
-          <p 
-            className="text-[15px] font-medium text-[var(--c-text)] leading-relaxed"
-            style={{ fontFamily: "'JetBrains Mono', monospace" }}
-          >
+          <p className="text-[14px] font-medium text-[var(--c-text)] leading-relaxed">
             {resolveValue(t.message, t)}
           </p>
         </div>

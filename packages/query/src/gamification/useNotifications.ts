@@ -13,6 +13,20 @@ export const useNotifications = (userId?: string) => {
   });
 };
 
+export const useMarkNotificationAsRead = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ notificationId }: { userId: string; notificationId: string }) => {
+      const response = await gamificationService.markNotificationAsRead(notificationId);
+      return response.data;
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: gamificationQueryKeys.notifications(variables.userId) });
+      queryClient.invalidateQueries({ queryKey: gamificationQueryKeys.summary(variables.userId) });
+    },
+  });
+};
+
 export const useMarkNotificationsAsRead = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -26,4 +40,3 @@ export const useMarkNotificationsAsRead = () => {
     },
   });
 };
-

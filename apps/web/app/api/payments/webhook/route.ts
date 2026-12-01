@@ -28,8 +28,6 @@ export async function POST(req: NextRequest) {
     const event = JSON.parse(rawBody);
     const eventType = event.event;
 
-    console.log(`[Razorpay Webhook Received]: ${eventType}`);
-
     if (eventType === "order.paid" || eventType === "payment.captured") {
       const paymentEntity = event.payload?.payment?.entity;
       const orderId = paymentEntity?.order_id || event.payload?.order?.entity?.id;
@@ -42,6 +40,12 @@ export async function POST(req: NextRequest) {
         });
 
         if (paymentRecord && paymentRecord.status !== "captured") {
+          const bonusSparks = paymentRecord.plan === "ELITE" ? 2000 : 500;
+          const ledgerKey = `upgrade_${paymentRecord.id}`;
+          const existingLedger = await prisma.gamificationLedger.findFirst({
+            where: { userId: paymentRecord.userId, sourceId: ledgerKey },
+          });
+
           await prisma.$transaction([
             prisma.payment.update({
               where: { id: paymentRecord.id },
@@ -54,6 +58,41 @@ export async function POST(req: NextRequest) {
               where: { id: paymentRecord.userId },
               data: { plan: paymentRecord.plan },
             }),
+            ...(existingLedger
+              ? []
+              : [
+                  prisma.userGamification.upsert({
+                    where: { userId: paymentRecord.userId },
+                    create: {
+                      userId: paymentRecord.userId,
+                      totalXp: 100,
+                      level: 1,
+                      sparksBalance: 150 + bonusSparks,
+                    },
+                    update: {
+                      sparksBalance: { increment: bonusSparks },
+                    },
+                  }),
+                  prisma.gamificationLedger.create({
+                    data: {
+                      userId: paymentRecord.userId,
+                      type: "EARN",
+                      amount: bonusSparks,
+                      sourceType: "PLAN_UPGRADE_BONUS",
+                      sourceId: ledgerKey,
+                      metadata: { plan: paymentRecord.plan, orderId, paymentId },
+                    },
+                  }),
+                  prisma.notification.create({
+                    data: {
+                      userId: paymentRecord.userId,
+                      type: "PLAN_UPGRADE",
+                      title: `Welcome to ${paymentRecord.plan}! ⚡`,
+                      body: `Your account is now upgraded to ${paymentRecord.plan}. +${bonusSparks} bonus Sparks have been credited!`,
+                      deduplicationKey: ledgerKey,
+                    },
+                  }),
+                ]),
           ]);
 
           if (paymentRecord.user?.email) {
@@ -66,6 +105,7 @@ export async function POST(req: NextRequest) {
                 amount: Math.round(paymentRecord.amount / 100),
                 orderId: paymentRecord.razorpayOrderId,
                 paymentId: paymentId || paymentRecord.razorpayPaymentId || undefined,
+                bonusSparks,
                 dashboardUrl: `${baseUrl}/dashboard`,
               });
             } catch (emailErr) {
@@ -91,4 +131,3 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
-

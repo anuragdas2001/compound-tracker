@@ -58,4 +58,12 @@ import {
     @IsOptional()
     @IsString()
     mini?: string;
+
+    @IsOptional()
+    @IsString()
+    icon?: string;
+
+    @IsOptional()
+    @IsString()
+    category?: string;
   }

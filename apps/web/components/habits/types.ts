@@ -9,6 +9,7 @@ export type Habit = {
   name: string;
   best: number;
   category?: string;
+  icon?: string;
   logs: HabitLog[];
   color?: string;
   mode?: string;

@@ -4,7 +4,9 @@ import { useMemo } from "react";
 import type { Dispatch, ElementType, SetStateAction } from "react";
 import {
   Archive,
+  BarChart3,
   CalendarCheck,
+  Check,
   ChevronLeft,
   ChevronRight,
   Flame,
@@ -16,7 +18,7 @@ import {
   Trophy,
 } from "lucide-react";
 
-import { C, fontDisplay, fontMono, monthNames, weekDays } from "./constants";
+import { monthNames, weekDays } from "./constants";
 import type { Habit, HabitRow } from "./types";
 import { baseMonday, formatWeekLabel, getMonthWeekOffsets, monthStartOffset } from "./utils";
 import { toast } from "react-hot-toast";
@@ -107,41 +109,47 @@ export function InsightsView({
 
   return (
     <div className="space-y-8">
-      <section className="mb-10">
-        <h2 className="mb-4 text-xs font-semibold uppercase tracking-[0.2em]" style={{ color: C.muted, ...fontMono }}>
-          Global Status
-        </h2>
+      {/* Global Status */}
+      <section>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <StatCard label="Active Habits" value={String(habits.length).padStart(2, "0")} icon={Target} accent={C.pale} />
-          <StatCard label="Completion" value={`${completionRate}%`} icon={TrendingUp} accent={C.light} />
-          <StatCard label="Check-ins" value={String(totalCompleted)} icon={CalendarCheck} accent={C.primary} />
-          <StatCard label="Best Streak" value={String(overallBest)} icon={Trophy} accent="#16A34A" />
+          <StatCard label="Active Habits" value={String(habits.length).padStart(2, "0")} icon={Target} />
+          <StatCard label="Completion" value={`${completionRate}%`} icon={TrendingUp} highlight />
+          <StatCard label="Check-ins" value={String(totalCompleted)} icon={CalendarCheck} />
+          <StatCard label="Best Streak" value={`${overallBest}d`} icon={Trophy} />
         </div>
       </section>
 
-      <section className="mb-10">
-        <div className="mb-4 flex items-end justify-between">
+      {/* Momentum Board */}
+      <section>
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 className="text-3xl font-semibold tracking-tight" style={{ color: C.text, ...fontDisplay }}>
+            <h2 className="app-display text-2xl sm:text-3xl font-semibold text-[var(--c-text)]">
               Momentum Board
             </h2>
-            <p className="mt-1 text-sm" style={{ color: C.muted }}>
+            <p className="mt-1 text-sm text-[var(--c-muted)]">
               {formatWeekLabel(weekOffset)}
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2 self-start sm:self-auto">
             <button
+              type="button"
+              onClick={() => setWeekOffset(0)}
+              className="app-btn app-btn-ghost px-3.5 py-2 text-xs"
+            >
+              This week
+            </button>
+            <button
+              type="button"
               onClick={() => setWeekOffset((w) => w - 1)}
-              className="rounded-lg border p-2 transition-colors"
-              style={{ borderColor: C.border, backgroundColor: C.surface, color: C.muted }}
+              className="flex h-9 w-9 items-center justify-center rounded-[12px] border border-[var(--c-border-strong)] bg-[var(--c-surface)] text-[var(--c-muted)] transition hover:border-[var(--c-border-hover)] hover:text-[var(--c-text)] cursor-pointer"
               aria-label="Previous week"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <button
+              type="button"
               onClick={() => setWeekOffset((w) => w + 1)}
-              className="rounded-lg border p-2 transition-colors"
-              style={{ borderColor: C.border, backgroundColor: C.surface, color: C.muted }}
+              className="flex h-9 w-9 items-center justify-center rounded-[12px] border border-[var(--c-border-strong)] bg-[var(--c-surface)] text-[var(--c-muted)] transition hover:border-[var(--c-border-hover)] hover:text-[var(--c-text)] cursor-pointer"
               aria-label="Next week"
             >
               <ChevronRight className="h-4 w-4" />
@@ -149,356 +157,369 @@ export function InsightsView({
           </div>
         </div>
 
-        <div className="rounded-2xl border" style={{ borderColor: C.border, backgroundColor: C.surface }}>
-          <div className="flex flex-col gap-8 rounded-t-2xl border-b px-6 py-6" style={{ borderColor: C.border }}>
-            <div className="flex flex-col items-center gap-3">
-              <div className="flex items-center gap-3">
+        <div className="app-tile overflow-hidden">
+          {/* Compact Date Navigator */}
+          <div className="flex flex-col gap-4 border-b border-[var(--c-border)] p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {/* Year Control */}
+              <div className="app-inset inline-flex items-center gap-2 rounded-[12px] p-1">
                 <button
+                  type="button"
                   onClick={() => setWeekOffset(monthStartOffset(viewedYear - 1, viewedMonth))}
-                  className="rounded-lg border p-1.5 transition-colors"
-                  style={{ borderColor: C.border, backgroundColor: C.surface, color: C.muted }}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--c-muted)] hover:bg-[var(--c-surface)] hover:text-[var(--c-text)] transition cursor-pointer"
                   aria-label="Previous year"
                 >
-                  <ChevronLeft className="h-4 w-4" />
+                  <ChevronLeft className="h-3.5 w-3.5" />
                 </button>
-                <span
-                  className="text-xs uppercase tracking-[0.2em]"
-                  style={{ color: C.muted, ...fontMono }}
-                >
+                <span className="app-mono px-2 text-xs font-semibold text-[var(--c-text)]">
                   {viewedYear}
                 </span>
                 <button
+                  type="button"
                   onClick={() => setWeekOffset(monthStartOffset(viewedYear + 1, viewedMonth))}
-                  className="rounded-lg border p-1.5 transition-colors"
-                  style={{ borderColor: C.border, backgroundColor: C.surface, color: C.muted }}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--c-muted)] hover:bg-[var(--c-surface)] hover:text-[var(--c-text)] transition cursor-pointer"
                   aria-label="Next year"
                 >
-                  <ChevronRight className="h-4 w-4" />
+                  <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                {monthNames.map((name, m) => {
-                  const isActive = m === viewedMonth;
-                  return (
-                    <button
-                      key={name}
-                      onClick={() => setWeekOffset(monthStartOffset(viewedYear, m))}
-                      aria-label={`${name} ${viewedYear}`}
-                      className="flex items-center justify-center rounded-full font-semibold transition-all duration-300 hover:scale-105"
-                      style={{
-                        height: isActive ? 56 : 44,
-                        width: isActive ? 56 : 44,
-                        fontSize: isActive ? 16 : 13,
-                        backgroundColor: isActive ? C.primary : C.surfaceSoft,
-                        color: isActive ? "#06120B" : C.light,
-                        border: `1px solid ${isActive ? C.primary : C.border}`,
-                        ...fontMono,
-                      }}
-                    >
-                      {name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="flex flex-col items-center gap-3">
-              <span
-                className="text-xs uppercase tracking-[0.2em]"
-                style={{ color: C.muted, ...fontMono }}
-              >
-                {baseMonday(weekOffset).toLocaleDateString("en-US", { month: "long", year: "numeric" })}
-              </span>
-
-              <div className="flex items-center justify-center gap-3">
+              {/* Week Pills */}
+              <div className="app-inset inline-flex items-center gap-1 rounded-[12px] p-1">
                 {monthWeeks.map((offset, i) => {
                   const isActive = offset === weekOffset;
                   return (
                     <button
                       key={offset}
+                      type="button"
                       onClick={() => setWeekOffset(offset)}
                       title={formatWeekLabel(offset)}
                       aria-label={`Week ${i + 1}`}
-                      className="flex items-center justify-center rounded-full font-semibold transition-all duration-300 hover:scale-105"
-                      style={{
-                        height: isActive ? 56 : 44,
-                        width: isActive ? 56 : 44,
-                        fontSize: isActive ? 18 : 14,
-                        backgroundColor: isActive ? C.primary : C.surfaceSoft,
-                        color: isActive ? "#06120B" : C.light,
-                        border: `1px solid ${isActive ? C.primary : C.border}`,
-                        ...fontMono,
-                      }}
+                      className={`app-mono rounded-[9px] px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                        isActive
+                          ? "app-gradient-btn text-[#07140c]"
+                          : "text-[var(--c-muted)] hover:text-[var(--c-text)]"
+                      }`}
                     >
-                      {i + 1}
+                      Wk {i + 1}
                     </button>
                   );
                 })}
               </div>
+            </div>
 
-              <p className="text-xs" style={{ color: C.muted }}>
-                Week {monthWeeks.indexOf(weekOffset) + 1 || "-"} - {formatWeekLabel(weekOffset)}
-              </p>
+            {/* Month Pills */}
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              {monthNames.map((name, m) => {
+                const isActive = m === viewedMonth;
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => setWeekOffset(monthStartOffset(viewedYear, m))}
+                    aria-label={`${name} ${viewedYear}`}
+                    className={`app-mono flex-none rounded-[10px] border px-3 py-1.5 text-xs font-medium transition-all cursor-pointer ${
+                      isActive
+                        ? "border-[#3ae484]/40 bg-[#3ae484]/15 font-semibold"
+                        : "border-transparent bg-[var(--c-inset)] text-[var(--c-muted)] hover:border-[var(--c-border)] hover:text-[var(--c-text)]"
+                    }`}
+                  >
+                    <span className={isActive ? "app-gradient-text font-semibold" : ""}>{name}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           {habits.length === 0 ? (
-            <div className="rounded-b-2xl px-6 py-16 text-center">
-              <p style={{ color: C.text }}>No habits yet.</p>
-              <p className="mt-1 text-sm" style={{ color: C.muted }}>
+            <div className="px-6 py-16 text-center">
+              <Target className="mx-auto mb-3 h-8 w-8 text-[var(--c-accent-text)]" />
+              <p className="font-semibold text-[var(--c-text)]">No habits yet</p>
+              <p className="mt-1 text-sm text-[var(--c-muted)]">
                 Add your first one to start building a streak.
               </p>
             </div>
           ) : (
-            <>
-              <div className="grid grid-cols-[280px_1fr] border-b px-6 py-4" style={{ borderColor: C.border }}>
-                <div />
-                <div className="grid grid-cols-7">
-                  {weekDates.map((date, i) => (
-                    <div key={i} className="text-center">
-                      <div className="text-sm" style={{ color: C.muted }}>{weekDays[i]}</div>
-                      <div className="mt-0.5 text-xs" style={{ color: `${C.muted}99` }}>
-                        {date.getDate()}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {habitRows.map((habit, index) => {
-                const isNearBottom = index >= habitRows.length - 1;
-                return (
-                  <div
-                    key={habit.id}
-                    className={`grid grid-cols-[280px_1fr] items-center border-b px-6 py-5 transition-colors last:border-0 last:rounded-b-2xl hover:bg-[var(--c-surface-soft)] ${
-                      menuOpenId === habit.id ? "relative z-30" : "relative z-0"
-                    }`}
-                    style={{ borderColor: C.border }}
-                  >
-                    <div className="flex items-center justify-between pr-6">
-                      <div className="min-w-0 pr-2">
-                        <h3 className="truncate font-medium" style={{ color: C.text }} title={habit.name}>
-                          {habit.name}
-                        </h3>
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
-                          <span
-                            className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium"
-                            style={{ borderColor: `${C.primary}33`, backgroundColor: `${C.primary}1A`, color: C.primary }}
-                          >
-                            <Flame className="h-3 w-3" />
-                            {habit.streak}
-                          </span>
-                          <span
-                            className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs"
-                            style={{ borderColor: C.border, color: C.muted }}
-                          >
-                            <Trophy className="h-3 w-3" />
-                            {habit.best}
-                          </span>
-                          {getScheduleBadge(habit) && (
-                            <span
-                              className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium"
-                              style={{ borderColor: C.border, color: C.muted, ...fontMono }}
-                            >
-                              {getScheduleBadge(habit)}
-                            </span>
-                          )}
-                          {habit.goal === "count" && habit.target && (
-                            <span
-                              className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium"
-                              style={{ borderColor: C.border, color: C.muted, ...fontMono }}
-                            >
-                              {habit.target} {habit.unit || "units"}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="relative shrink-0">
-                        <button
-                          onClick={() => setMenuOpenId(menuOpenId === habit.id ? null : habit.id)}
-                          className="rounded-lg p-1.5 transition-colors hover:bg-[var(--c-surface-soft)]"
-                          style={{ color: C.muted }}
-                          aria-label={`Menu for ${habit.name}`}
-                        >
-                          <MoreHorizontal className="h-4 w-4" />
-                        </button>
-                        {menuOpenId === habit.id && (
-                          <div
-                            className={`absolute right-0 z-50 w-44 rounded-xl border p-1.5 shadow-2xl backdrop-blur-md ${
-                              isNearBottom ? "bottom-full mb-2" : "top-full mt-2"
-                            }`}
-                            style={{
-                              borderColor: C.border,
-                              backgroundColor: C.surface,
-                              boxShadow: "0 10px 30px -5px rgba(0, 0, 0, 0.7), 0 0 0 1px var(--c-border)",
-                            }}
-                          >
-                            <button
-                              onClick={() => {
-                                setMenuOpenId(null);
-                                editHabit(habit.id);
-                              }}
-                              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors hover:bg-[var(--c-surface-soft)]"
-                              style={{ color: C.text }}
-                            >
-                              <Pencil className="h-4 w-4 text-[var(--c-muted)]" />
-                              Edit habit
-                            </button>
-                            {archiveHabit && (
-                              <button
-                                onClick={() => {
-                                  setMenuOpenId(null);
-                                  archiveHabit(habit.id);
-                                }}
-                                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-amber-400 transition-colors hover:bg-amber-500/10"
-                              >
-                                <Archive className="h-4 w-4" />
-                                Archive habit
-                              </button>
-                            )}
-                            <button
-                              onClick={() => {
-                                setMenuOpenId(null);
-                                deleteHabit(habit.id);
-                              }}
-                              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-red-400 transition-colors hover:bg-red-500/10 hover:text-red-300"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                              Delete habit
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                  <div className="grid grid-cols-7 gap-2">
-                    {habit.week.map((done, dayIndex) => {
-                      const isPicked =
-                        habit.mode !== "days" ||
-                        !habit.days?.length ||
-                        habit.days.includes(dayIndex);
-
-                      const targetDate = weekDates[dayIndex];
-                      const isPast = targetDate
-                        ? new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate()).getTime() <
-                          new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).getTime()
-                        : false;
-
-                      const isExpired = isPast && !done;
-
+            <div className="overflow-x-auto">
+              <div className="min-w-[680px]">
+                {/* Matrix Header */}
+                <div className="grid grid-cols-[280px_1fr] border-b border-[var(--c-border)] px-6 py-3.5 bg-[var(--c-inset)]">
+                  <div className="app-mono flex items-center text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--c-faint)]">
+                    Routine
+                  </div>
+                  <div className="grid grid-cols-7">
+                    {weekDates.map((date, i) => {
+                      const isToday =
+                        date.toDateString() === new Date().toDateString();
                       return (
-                        <div key={dayIndex} className="flex justify-center">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (!isPicked && !done) {
-                                toast.error(`"${habit.name}" is only scheduled for ${getScheduleBadge(habit) || "selected days"}`);
-                                return;
-                              }
-                              if (isExpired) {
-                                toast.error(`"${habit.name}" cannot be marked complete after ${weekDays[dayIndex]} has passed.`);
-                                return;
-                              }
-                              toggleDay(habit.id, dayIndex, weekOffset);
-                            }}
-                            disabled={(!isPicked && !done) || isExpired}
-                            title={
-                              !isPicked
-                                ? `${habit.name} is not scheduled for ${weekDays[dayIndex]}`
-                                : done
-                                ? `Completed on ${weekDays[dayIndex]}`
-                                : isPast
-                                ? `Missed on ${weekDays[dayIndex]} (expired)`
-                                : `Mark complete for ${weekDays[dayIndex]}`
-                            }
-                            aria-label={`${habit.name} ${weekDays[dayIndex]} ${
-                              done ? "completed" : isExpired ? "expired" : isPicked ? "incomplete" : "not scheduled"
+                        <div key={i} className="text-center">
+                          <div
+                            className={`text-xs font-medium ${
+                              isToday ? "app-gradient-text font-semibold" : "text-[var(--c-muted)]"
                             }`}
-                            className={`h-12 w-12 rounded-xl border transition flex items-center justify-center ${
-                              (!isPicked && !done) || isExpired
-                                ? "cursor-not-allowed opacity-30 border-dashed"
-                                : "hover:scale-105 cursor-pointer"
-                            }`}
-                            style={
-                              done
-                                ? { borderColor: C.primary, backgroundColor: C.primary }
-                                : !isPicked || isExpired
-                                ? { borderColor: C.border, backgroundColor: "transparent" }
-                                : { borderColor: C.border, backgroundColor: C.surfaceSoft }
-                            }
                           >
-                            {!isPicked && !done ? (
-                              <span className="text-sm select-none" style={{ color: C.muted }}>—</span>
-                            ) : isExpired ? (
-                              <span className="text-xs select-none font-bold" style={{ color: C.muted }}>✕</span>
-                            ) : null}
-                          </button>
+                            {weekDays[i]}
+                          </div>
+                          <div
+                            className={`app-mono mt-0.5 text-[11px] ${
+                              isToday ? "app-gradient-text font-bold" : "text-[var(--c-faint)]"
+                            }`}
+                          >
+                            {date.getDate()}
+                          </div>
                         </div>
                       );
                     })}
                   </div>
                 </div>
-              );
-            })}
-            </>
+
+                {/* Habit Rows */}
+                {habitRows.map((habit, index) => {
+                  const isNearBottom = index >= habitRows.length - 1;
+                  return (
+                    <div
+                      key={habit.id}
+                      className={`grid grid-cols-[280px_1fr] items-center border-b border-[var(--c-border)] px-6 py-4 transition-colors last:border-0 hover:bg-[var(--c-inset)] ${
+                        menuOpenId === habit.id ? "relative z-30" : "relative z-0"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between pr-5">
+                        <div className="min-w-0 pr-2">
+                          <h3 className="truncate text-[15px] font-semibold text-[var(--c-text)]" title={habit.name}>
+                            {habit.name}
+                          </h3>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <span className="app-mono inline-flex items-center gap-1 rounded-full border border-[#3ae484]/35 bg-[#3ae484]/12 px-2 py-0.5 text-[11px] font-semibold text-[var(--c-accent-text)]">
+                              <Flame className="h-3 w-3" />
+                              <span className="app-gradient-text">{habit.streak}</span>
+                            </span>
+                            <span className="app-mono inline-flex items-center gap-1 rounded-full border border-[var(--c-border)] px-2 py-0.5 text-[11px] text-[var(--c-muted)]">
+                              <Trophy className="h-3 w-3" />
+                              {habit.best}
+                            </span>
+                            {getScheduleBadge(habit) && (
+                              <span className="app-mono inline-flex items-center rounded-full border border-[var(--c-border)] px-2 py-0.5 text-[11px] text-[var(--c-faint)]">
+                                {getScheduleBadge(habit)}
+                              </span>
+                            )}
+                            {habit.goal === "count" && habit.target && (
+                              <span className="app-mono inline-flex items-center rounded-full border border-[var(--c-border)] px-2 py-0.5 text-[11px] text-[var(--c-faint)]">
+                                {habit.target} {habit.unit || "units"}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="relative shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setMenuOpenId(menuOpenId === habit.id ? null : habit.id)}
+                            className="rounded-lg p-1.5 text-[var(--c-muted)] transition-colors hover:bg-[var(--c-surface-soft)] hover:text-[var(--c-text)] cursor-pointer"
+                            aria-label={`Menu for ${habit.name}`}
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </button>
+                          {menuOpenId === habit.id && (
+                            <div
+                              className={`absolute right-0 z-50 w-44 rounded-2xl border border-[var(--c-border-strong)] bg-[var(--c-surface-soft)] p-1.5 shadow-2xl backdrop-blur-xl ${
+                                isNearBottom ? "bottom-full mb-2" : "top-full mt-2"
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMenuOpenId(null);
+                                  editHabit(habit.id);
+                                }}
+                                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-[var(--c-text)] transition-colors hover:bg-[var(--c-inset)] cursor-pointer"
+                              >
+                                <Pencil className="h-4 w-4 text-[var(--c-muted)]" />
+                                Edit habit
+                              </button>
+                              {archiveHabit && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMenuOpenId(null);
+                                    archiveHabit(habit.id);
+                                  }}
+                                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-amber-400 transition-colors hover:bg-amber-500/10 cursor-pointer"
+                                >
+                                  <Archive className="h-4 w-4" />
+                                  Archive habit
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMenuOpenId(null);
+                                  deleteHabit(habit.id);
+                                }}
+                                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-red-400 transition-colors hover:bg-red-500/10 cursor-pointer"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                                Delete habit
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-7 gap-2">
+                        {habit.week.map((done, dayIndex) => {
+                          const isPicked =
+                            habit.mode !== "days" ||
+                            !habit.days?.length ||
+                            habit.days.includes(dayIndex);
+
+                          const targetDate = weekDates[dayIndex];
+                          const isPast = targetDate
+                            ? new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate()).getTime() <
+                              new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).getTime()
+                            : false;
+
+                          const isExpired = isPast && !done;
+
+                          return (
+                            <div key={dayIndex} className="flex justify-center">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!isPicked && !done) {
+                                    toast.error(`"${habit.name}" is only scheduled for ${getScheduleBadge(habit) || "selected days"}`);
+                                    return;
+                                  }
+                                  if (isExpired) {
+                                    toast.error(`"${habit.name}" cannot be marked complete after ${weekDays[dayIndex]} has passed.`);
+                                    return;
+                                  }
+                                  toggleDay(habit.id, dayIndex, weekOffset);
+                                }}
+                                disabled={(!isPicked && !done) || isExpired}
+                                title={
+                                  !isPicked
+                                    ? `${habit.name} is not scheduled for ${weekDays[dayIndex]}`
+                                    : done
+                                      ? `Completed on ${weekDays[dayIndex]}`
+                                      : isPast
+                                        ? `Missed on ${weekDays[dayIndex]} (expired)`
+                                        : `Mark complete for ${weekDays[dayIndex]}`
+                                }
+                                aria-label={`${habit.name} ${weekDays[dayIndex]} ${
+                                  done ? "completed" : isExpired ? "expired" : isPicked ? "incomplete" : "not scheduled"
+                                }`}
+                                className={`h-11 w-11 rounded-[12px] border transition-all flex items-center justify-center ${
+                                  (!isPicked && !done) || isExpired
+                                    ? "cursor-not-allowed opacity-35 border-dashed border-[var(--c-border)] bg-transparent"
+                                    : done
+                                      ? "border-transparent text-[#07140c] shadow-[0_0_16px_-4px_rgba(168,254,67,0.45)] hover:scale-105 cursor-pointer"
+                                      : "border-[var(--c-border-strong)] bg-[var(--c-inset)] hover:border-[#a8fe43]/60 hover:scale-105 cursor-pointer"
+                                }`}
+                                style={done ? { background: "var(--c-flame)" } : undefined}
+                              >
+                                {done ? (
+                                  <Check className="h-5 w-5 text-[#07140c]" strokeWidth={3} />
+                                ) : !isPicked ? (
+                                  <span className="text-xs select-none text-[var(--c-faint)]">—</span>
+                                ) : isExpired ? (
+                                  <span className="text-xs select-none font-bold text-[var(--c-faint)]">✕</span>
+                                ) : null}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
       </section>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <section className="rounded-2xl border p-6" style={{ borderColor: C.border, backgroundColor: C.surface }}>
-          <h3 className="text-lg font-semibold" style={{ color: C.text, ...fontDisplay }}>Weekly Progress</h3>
-          <div className="relative mt-6 flex h-48 items-end gap-3">
-            {dailyCompletion.map((pct, i) => {
-              const isPeak = pct === peakValue && pct > 0;
-              return (
-                <div key={i} className="group flex h-full flex-1 flex-col items-center justify-end gap-2">
-                  <div
-                    className="w-full rounded-full transition-all duration-700"
-                    style={{
-                      height: `${Math.max(pct, 4)}%`,
-                      background: isPeak
-                        ? `linear-gradient(180deg, ${C.primary}, ${C.pale})`
-                        : C.border,
-                    }}
-                  />
-                  <span
-                    className="text-[10px]"
-                    style={{ color: isPeak ? C.primary : C.muted, ...fontMono }}
-                  >
-                    {weekDays[i]}
-                  </span>
-                </div>
-              );
-            })}
+      {/* Bottom Charts & Top Habits */}
+      <div className="grid gap-5 md:grid-cols-2">
+        <section className="app-tile p-6 sm:p-7">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="app-display flex items-center gap-2 text-xl font-semibold text-[var(--c-text)]">
+              <BarChart3 className="h-5 w-5 text-[var(--c-accent-text)]" />
+              Weekly progress
+            </h3>
+            <span className="app-mono text-xs text-[var(--c-faint)]">{completionRate}% avg</span>
           </div>
+
+          <figure className="relative mt-7">
+            <div
+              className="pointer-events-none absolute inset-x-0 top-0 flex h-40 flex-col justify-between"
+              aria-hidden="true"
+            >
+              <div className="app-gridline" />
+              <div className="app-gridline" />
+              <div className="app-gridline" />
+              <div className="app-gridline" />
+            </div>
+
+            <div className="relative flex h-40 items-end gap-3">
+              {dailyCompletion.map((pct, i) => {
+                const isPeak = pct === peakValue && pct > 0;
+                return (
+                  <div key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
+                    <span className="app-mono text-[11px] font-medium text-[var(--c-muted)]">
+                      {pct}%
+                    </span>
+                    <div
+                      className="app-bar"
+                      style={{ height: `${Math.max(8, pct * 0.8)}%` }}
+                      data-peak={isPeak}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="mt-2.5 flex gap-3" aria-hidden="true">
+              {weekDays.map((day, i) => (
+                <span key={i} className="app-mono flex-1 text-center text-[11px] text-[var(--c-faint)]">
+                  {day}
+                </span>
+              ))}
+            </div>
+          </figure>
         </section>
 
-        <section className="rounded-2xl border p-6" style={{ borderColor: C.border, backgroundColor: C.surface }}>
-          <h3 className="text-lg font-semibold" style={{ color: C.text, ...fontDisplay }}>Top Habits</h3>
-          <div className="mt-4 space-y-4">
-            {topHabits.length === 0 && (
-              <p className="text-sm" style={{ color: C.muted }}>
+        <section className="app-tile p-6 sm:p-7">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="app-display flex items-center gap-2 text-xl font-semibold text-[var(--c-text)]">
+              <Trophy className="h-5 w-5 text-[var(--c-accent-text)]" />
+              Top habits
+            </h3>
+            <span className="app-mono text-xs text-[var(--c-faint)]">By streak</span>
+          </div>
+          <div className="mt-5 space-y-2.5">
+            {topHabits.length === 0 ? (
+              <div className="app-inset p-6 text-center text-sm text-[var(--c-muted)]">
                 Add a habit to see your top performers.
-              </p>
-            )}
-            {topHabits.map((habit, i) => (
-              <div key={habit.id} className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-semibold" style={{ color: `${C.muted}99`, ...fontMono }}>
-                    {String(i + 1).padStart(2, "0")}
-                  </span>
-                  <span style={{ color: C.text }}>{habit.name}</span>
-                </div>
-                <span
-                  className="rounded-full border px-3 py-1 text-xs font-medium"
-                  style={{ borderColor: `${C.primary}33`, backgroundColor: `${C.primary}1A`, color: C.primary }}
-                >
-                  {habit.streak} days
-                </span>
               </div>
-            ))}
+            ) : (
+              topHabits.map((habit, i) => (
+                <div
+                  key={habit.id}
+                  className="app-inset flex items-center justify-between gap-3 px-4 py-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="app-mono text-xs font-semibold text-[var(--c-faint)]">
+                      {String(i + 1).padStart(2, "0")}
+                    </span>
+                    <span className="font-semibold text-[var(--c-text)] truncate">{habit.name}</span>
+                  </div>
+                  <span className="app-mono inline-flex items-center gap-1 rounded-full border border-[#3ae484]/35 bg-[#3ae484]/12 px-3 py-1 text-xs font-semibold text-[var(--c-accent-text)] shrink-0">
+                    <Flame className="h-3 w-3" />
+                    <span className="app-gradient-text">{habit.streak} days</span>
+                  </span>
+                </div>
+              ))
+            )}
           </div>
         </section>
       </div>
@@ -514,22 +535,31 @@ function StatCard({
   label,
   value,
   icon: Icon,
-  accent,
+  highlight,
 }: {
   label: string;
   value: string;
   icon: ElementType;
-  accent?: string;
+  highlight?: boolean;
 }) {
   return (
-    <div className="overflow-hidden rounded-2xl border" style={{ borderColor: C.border, backgroundColor: C.surface }}>
-      <div className="h-1 w-full" style={{ background: accent || C.primary }} />
-      <div className="flex items-start justify-between p-5">
+    <div className="app-tile rounded-[24px] p-5">
+      <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs uppercase tracking-wide" style={{ color: C.muted }}>{label}</p>
-          <p className="mt-2 text-3xl" style={{ color: C.text, ...fontMono }}>{value}</p>
+          <p className="app-mono text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--c-faint)]">
+            {label}
+          </p>
+          <p
+            className={`app-display mt-2 text-3xl font-semibold ${
+              highlight ? "text-[var(--c-accent-text)]" : "text-[var(--c-text)]"
+            }`}
+          >
+            {value}
+          </p>
         </div>
-        <Icon size={18} className="mt-1" style={{ color: C.muted }} />
+        <div className="app-inset flex h-9 w-9 items-center justify-center rounded-[11px] text-[var(--c-accent-text)]">
+          <Icon size={17} />
+        </div>
       </div>
     </div>
   );

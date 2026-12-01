@@ -14,4 +14,4 @@ export { ClaimChallengeDto } from "./gamification/claim-challenge.dto";
 export { RecoverStreakDto } from "./gamification/recover-streak.dto";
 export { UpdateProfileDto } from "./users/update-profile.dto";
 export { UpdateSettingsDto } from "./users/update-settings.dto";
-export { FriendRequestDto } from "./users/friendship.dto";
+export { FriendRequestDto, RespondFriendRequestDto } from "./users/friendship.dto";

@@ -13,6 +13,22 @@ export interface GamificationSummary {
   boostExpiresAt?: string | null;
 }
 
+export interface StoreCatalogItem {
+  itemType: string;
+  name: string;
+  description: string;
+  cost: number;
+  effectiveCost: number;
+  category: "powerup" | "theme";
+  themeId?: string;
+  themeColor?: string;
+  consumable: boolean;
+  minPlan: "STARTER" | "PRO" | "ELITE";
+  lockedByPlan: "PRO" | "ELITE" | null;
+  boostMultiplier?: number;
+  boostDurationHours?: number;
+}
+
 export interface ShieldUsage {
   id: string;
   userId: string;
@@ -75,6 +91,10 @@ export interface ChallengeItem {
   color: string;
   sparksReward: number;
   xpReward: number;
+  rewardPowerUp?: string | null;
+  isCollective?: boolean;
+  userContribution?: number;
+  participantsCount?: number;
   isCompleted: boolean;
   isClaimed: boolean;
   claimedAt?: string | null;
@@ -83,14 +103,20 @@ export interface ChallengeItem {
 export interface LeaderboardEntry {
   id: string;
   rank: number;
+  rankDelta?: number;
   name: string;
   username: string;
   avatar?: string | null;
+  plan?: string;
   sparks: number;
   totalXp: number;
   weeklyXp: number;
+  monthlyXp?: number;
   level: number;
   streak: number;
+  completionRate?: number;
+  consistencyScore?: number;
+  challengesCompleted?: number;
   trend: "up" | "down" | "same";
   isUser: boolean;
 }
@@ -100,6 +126,10 @@ export interface LeaderboardResponse {
   weekly: LeaderboardEntry[];
   monthly: LeaderboardEntry[];
   friends: LeaderboardEntry[];
+  resetInfo?: {
+    weeklyResetsAt: string;
+    monthlyResetsAt: string;
+  };
 }
 
 export interface NotificationItem {
@@ -115,13 +145,15 @@ export interface NotificationItem {
 export const gamificationService = {
   getSummary: (userId?: string) =>
     api.get<GamificationSummary>(`/gamification/summary${userId ? `?userId=${userId}` : ""}`),
-  purchaseItem: (data: { userId: string; itemType: string; cost: number }) =>
+  getStoreItems: () =>
+    api.get<StoreCatalogItem[]>("/gamification/store/items"),
+  purchaseItem: (data: { userId?: string; itemType: string; cost?: number }) =>
     api.post<{ success: boolean; message: string; summary: GamificationSummary }>("/gamification/store/purchase", data),
-  activateBoost: (data: { userId: string; powerUpType: string; durationHours?: number; multiplier?: number }) =>
+  activateBoost: (data: { userId?: string; powerUpType: string; durationHours?: number; multiplier?: number }) =>
     api.post<{ success: boolean; message: string; summary: GamificationSummary }>("/gamification/boost/activate", data),
-  useStreakShield: (data: { userId: string; habitId?: string; missedDate: string; itemType?: string }) =>
+  useStreakShield: (data: { userId?: string; habitId?: string; missedDate: string; itemType?: string }) =>
     api.post<{ success: boolean; message: string; summary: GamificationSummary }>("/gamification/shields/use", data),
-  recoverStreak: (data: { userId: string; habitId: string; missedDate: string }) =>
+  recoverStreak: (data: { userId?: string; habitId: string; missedDate: string }) =>
     api.post<{ success: boolean; message: string; summary: GamificationSummary }>("/gamification/streak/recover", data),
   autoProtectStreaks: (userId: string) =>
     api.post<{ success: boolean; protected: boolean; count: number }>("/gamification/shields/auto-protect", { userId }),
@@ -135,12 +167,20 @@ export const gamificationService = {
     api.get<AchievementItem[]>(`/gamification/achievements${userId ? `?userId=${userId}` : ""}`),
   getChallenges: (userId?: string) =>
     api.get<ChallengeItem[]>(`/gamification/challenges${userId ? `?userId=${userId}` : ""}`),
-  claimChallenge: (data: { userId: string; challengeKey: string }) =>
+  claimChallenge: (data: { userId?: string; challengeKey: string }) =>
     api.post<{ success: boolean; message: string; summary: GamificationSummary }>("/gamification/challenges/claim", data),
-  getLeaderboard: (userId?: string) =>
-    api.get<LeaderboardResponse>(`/gamification/leaderboard${userId ? `?userId=${userId}` : ""}`),
+  getLeaderboard: (userId?: string, metric?: string) =>
+    api.get<LeaderboardResponse>(
+      `/gamification/leaderboard${
+        userId || metric
+          ? `?${[userId ? `userId=${userId}` : "", metric ? `metric=${metric}` : ""].filter(Boolean).join("&")}`
+          : ""
+      }`
+    ),
   getNotifications: (userId?: string) =>
     api.get<NotificationItem[]>(`/gamification/notifications${userId ? `?userId=${userId}` : ""}`),
+  markNotificationAsRead: (notificationId: string) =>
+    api.patch<{ success: boolean }>(`/gamification/notifications/${notificationId}/read`),
   markNotificationsAsRead: (userId: string) =>
     api.post<{ success: boolean }>("/gamification/notifications/read", { userId }),
 };

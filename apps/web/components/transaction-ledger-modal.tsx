@@ -19,8 +19,8 @@ import {
   Filter,
 } from "lucide-react";
 
-const fontDisplay = { fontFamily: "'Fraunces', ui-serif, Georgia, serif" };
-const fontMono = { fontFamily: "'JetBrains Mono', ui-monospace, monospace" };
+const fontDisplay = { fontFamily: "var(--font-display), ui-sans-serif, system-ui, sans-serif" };
+const fontMono = { fontFamily: "var(--font-mono), ui-monospace, monospace" };
 
 interface TransactionLedgerModalProps {
   isOpen: boolean;
@@ -53,7 +53,7 @@ export default function TransactionLedgerModal({
     switch (sourceType) {
       case "HABIT_COMPLETION":
       case "HABIT_COMPLETION_BOOSTED":
-        return <Flame size={14} className="text-[#a8fe43]" />;
+        return <Flame size={14} className="text-[var(--c-accent-text)]" />;
       case "STREAK_MILESTONE":
         return <Trophy size={14} className="text-[#F59E0B]" />;
       case "ACHIEVEMENT_UNLOCK":
@@ -92,15 +92,12 @@ export default function TransactionLedgerModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm animate-in fade-in duration-200">
-      <div
-        className="relative flex flex-col w-full max-w-2xl max-h-[85vh] rounded-3xl border border-[var(--c-border)] bg-[var(--c-surface)] p-6 shadow-2xl overflow-hidden"
-        style={{ backgroundColor: "var(--c-surface)" }}
-      >
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-4 backdrop-blur-md animate-in fade-in duration-200">
+      <div className="app-spotlight relative flex flex-col w-full max-w-2xl max-h-[85vh] rounded-[28px] p-6 overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-[var(--c-border)]/50">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#a8fe43]/15 text-[#a8fe43] border border-[#a8fe43]/30">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#3ae484]/15 text-[var(--c-accent-text)] border border-[#3ae484]/35">
               <Zap size={20} />
             </div>
             <div>
@@ -126,9 +123,9 @@ export default function TransactionLedgerModal({
             <span className="text-[10px] font-semibold text-[var(--c-muted)] uppercase tracking-wider">
               Current Sparks
             </span>
-            <div className="mt-1 flex items-center gap-1.5 font-bold text-lg text-[#a8fe43]" style={fontMono}>
-              <Zap size={16} className="fill-[#a8fe43]" />
-              {summary?.sparksBalance ?? 150}
+            <div className="mt-1 flex items-center gap-1.5 font-bold text-lg text-[var(--c-accent-text)]" style={fontMono}>
+              <Zap size={16} className="fill-[var(--c-accent-text)]" />
+              <span className="app-gradient-text">{summary?.sparksBalance ?? 150}</span>
             </div>
           </div>
 
@@ -164,9 +161,9 @@ export default function TransactionLedgerModal({
                 setFilterType(t);
                 setPage(1);
               }}
-              className={`px-3 py-1 rounded-full font-semibold transition-all ${
+              className={`px-3 py-1 rounded-full font-semibold transition-all cursor-pointer ${
                 filterType === t
-                  ? "bg-[#a8fe43] text-[#07140c]"
+                  ? "app-gradient-btn border border-[#3ae484]/60 text-[#07140c]"
                   : "bg-[var(--c-surface-soft)] text-[var(--c-muted)] hover:text-[var(--c-text)]"
               }`}
             >
@@ -201,7 +198,7 @@ export default function TransactionLedgerModal({
                     <div
                       className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${
                         isEarn
-                          ? "border-[#a8fe43]/40 bg-[#a8fe43]/10 text-[#a8fe43]"
+                          ? "border-[#3ae484]/40 bg-[#3ae484]/12 text-[var(--c-accent-text)]"
                           : isSpend
                           ? "border-amber-400/40 bg-amber-400/10 text-amber-400"
                           : "border-blue-400/40 bg-blue-400/10 text-blue-400"
@@ -224,7 +221,7 @@ export default function TransactionLedgerModal({
                     <div
                       className={`flex items-center justify-end gap-0.5 text-xs font-bold ${
                         isEarn
-                          ? "text-[#a8fe43]"
+                          ? "text-[var(--c-accent-text)]"
                           : isSpend
                           ? "text-rose-400"
                           : "text-blue-400"
@@ -233,7 +230,7 @@ export default function TransactionLedgerModal({
                     >
                       {isEarn ? (
                         <>
-                          <ArrowUpRight size={13} />+{entry.amount} Sparks
+                          <ArrowUpRight size={13} /><span className="app-gradient-text">+{entry.amount} Sparks</span>
                         </>
                       ) : isSpend ? (
                         <>

@@ -2,8 +2,24 @@
 
 import { useSession } from "next-auth/react";
 import { useEffect, useState } from "react";
-import { useSparksState } from "../store/gamification";
-import { Bell, User, Sun, Moon, Zap, Shield, Sparkles, X, ChevronRight, RotateCcw, Calendar, Snowflake, CheckCircle2 } from "lucide-react";
+import {
+  Bell,
+  User,
+  Sun,
+  Moon,
+  Zap,
+  Shield,
+  Sparkles,
+  X,
+  ChevronRight,
+  RotateCcw,
+  Calendar,
+  Snowflake,
+  CheckCircle2,
+  Trophy,
+  ChevronUp,
+  ChevronDown,
+} from "lucide-react";
 import Link from "next/link";
 import { useGamificationSummary } from "@repo/query/gamification/useGamificationSummary";
 import {
@@ -11,19 +27,31 @@ import {
   useInventory,
   useRecoverStreak,
 } from "@repo/query/gamification/useGamificationMutations";
-import { useNotifications, useMarkNotificationsAsRead } from "@repo/query/gamification/useNotifications";
+import {
+  useNotifications,
+  useMarkNotificationAsRead,
+  useMarkNotificationsAsRead,
+} from "@repo/query/gamification/useNotifications";
+import { useLeaderboard } from "@repo/query/gamification/useLeaderboard";
+import { useUserSettings } from "@repo/query/users/useUserMutations";
 import { useHabits } from "@repo/query/habits/useHabits";
 import { toast } from "react-hot-toast";
 import TransactionLedgerModal from "./transaction-ledger-modal";
+import { APP_THEME_COLORS } from "./habits/habit-icons";
 
 export default function PlayerStatusBar() {
   const { data: session } = useSession();
   const userId = (session?.user as any)?.id;
-  const [sparks, setSparks] = useSparksState();
-  const { data: summary } = useGamificationSummary(userId);
+  const userPlan = (session?.user as any)?.plan || "STARTER";
+
+  const { data: summary, isLoading: summaryLoading } = useGamificationSummary(userId);
   const { data: habits = [] } = useHabits(userId);
   const { data: notifications = [] } = useNotifications(userId);
   const { data: inventory = [] } = useInventory(userId);
+  const { data: leaderboardData } = useLeaderboard(userId);
+  const { data: userSettings } = useUserSettings(userId);
+
+  const markOneReadMutation = useMarkNotificationAsRead();
   const markReadMutation = useMarkNotificationsAsRead();
   const useShieldMutation = useUseStreakShield();
   const recoverStreakMutation = useRecoverStreak();
@@ -33,12 +61,23 @@ export default function PlayerStatusBar() {
   const [ledgerModalOpen, setLedgerModalOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
 
+  // Sync persisted custom theme across the entire workspace
+  useEffect(() => {
+    const activeTheme = userSettings?.activeTheme;
+    if (activeTheme && APP_THEME_COLORS[activeTheme]) {
+      document.documentElement.style.setProperty("--color-primary", APP_THEME_COLORS[activeTheme]!);
+    }
+  }, [userSettings?.activeTheme]);
+
   // Power-Up counts
   const getInvCount = (type: string) =>
     inventory.find((i: any) => i.powerUpType === type)?.quantity || 0;
   const shieldCount = summary?.shields ?? getInvCount("STREAK_SHIELD");
   const freezeCount = getInvCount("STREAK_FREEZE");
   const recoveryCount = getInvCount("STREAK_RECOVERY");
+
+  // User rank from leaderboard
+  const userRankEntry = leaderboardData?.global?.find((e) => e.isUser || (userId && e.id === userId));
 
   // Protection Modal Sub-tabs & Historical Date Selection
   const [protectionTab, setProtectionTab] = useState<"SHIELD" | "FREEZE" | "RECOVERY">("SHIELD");
@@ -87,7 +126,7 @@ export default function PlayerStatusBar() {
     });
   };
 
-  // Level & XP calculations
+  // Level & XP calculations (matches server Math.floor(1 + sqrt(xp / 100)))
   const totalXp = summary?.totalXp || 0;
   const level = summary?.level || 1;
   const currentLevelFloorXp = Math.pow(level - 1, 2) * 100;
@@ -96,7 +135,6 @@ export default function PlayerStatusBar() {
   const xpInCurrentLevel = Math.max(0, totalXp - currentLevelFloorXp);
   const levelProgress = Math.min(100, Math.round((xpInCurrentLevel / xpNeeded) * 100));
 
-  // Handle manual shield activation for a habit on chosen date
   const handleUseShield = (habitId: string) => {
     if (!userId) return;
     const targetDate = getTargetDate();
@@ -120,7 +158,6 @@ export default function PlayerStatusBar() {
     );
   };
 
-  // Handle global 24-hr streak freeze
   const handleUseFreeze = () => {
     if (!userId) return;
     if (freezeCount <= 0) {
@@ -146,7 +183,6 @@ export default function PlayerStatusBar() {
     );
   };
 
-  // Handle broken streak recovery
   const handleRecoverStreak = (habitId: string) => {
     if (!userId) return;
     if (recoveryCount <= 0 && shieldCount <= 0) {
@@ -173,64 +209,94 @@ export default function PlayerStatusBar() {
     );
   };
 
+  const unreadCount = summary?.unreadNotifications ?? notifications.filter((n) => !n.readAt).length;
+
   return (
     <>
-      <div className="sticky top-0 z-30 flex h-16 w-full items-center justify-end gap-3 sm:gap-4 border-b border-[var(--c-border)] bg-white/95 dark:bg-[#0c0d11]/85 px-6 backdrop-blur-md transition-colors duration-300">
-        {/* DOUBLE XP ACTIVE INDICATOR */}
+      <div className="sticky top-0 z-30 flex h-16 w-full items-center justify-end gap-2 sm:gap-3 border-b border-[var(--c-border)] bg-white/95 dark:bg-[#0c0d11]/85 px-4 sm:px-6 backdrop-blur-md transition-colors duration-300">
+        {/* ACTIVE XP BOOST INDICATOR */}
         {summary?.isBoostActive && (
           <div
-            title="Double XP Power-Up Active! All habits award 2× XP"
-            className="flex h-9 items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-400/15 px-3 text-xs font-bold text-amber-400 animate-pulse shadow-[0_0_12px_rgba(251,191,36,0.25)]"
+            title={`XP Boost Active! All habits award ${summary.boostMultiplier || 2}× XP`}
+            aria-label={`XP Boost active: ${summary.boostMultiplier || 2}x`}
+            className="hidden sm:flex h-9 items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-400/15 px-3 text-xs font-bold text-amber-400 animate-pulse shadow-[0_0_12px_rgba(251,191,36,0.25)]"
           >
             <Zap size={14} className="fill-amber-400 text-amber-400" />
-            <span className="font-mono">2× XP</span>
+            <span className="font-mono">{summary.boostMultiplier || 2}× XP</span>
           </div>
         )}
 
-        {/* SPARKS BUTTON - Opens Ledger Audit */}
-        <button
-          type="button"
-          onClick={() => setLedgerModalOpen(true)}
-          title="Click to view Sparks & XP transaction ledger"
-          className="group relative flex h-9 items-center justify-center gap-2 rounded-full border border-[#a8fe43] bg-[#a8fe43] px-3.5 sm:px-4 text-sm font-bold text-[#07140c] shadow-xs transition-all duration-300 hover:scale-105 hover:brightness-105 dark:border-[#a8fe43]/30 dark:from-[#a8fe43]/15 dark:to-[#3ae484]/5 dark:text-[#a8fe43] dark:hover:border-[#a8fe43]/60 dark:hover:shadow-[0_0_15px_rgba(168,254,67,0.25)]"
-        >
-          <div className="absolute inset-0 overflow-hidden rounded-full">
-            <div className="absolute top-0 left-0 h-full w-full -translate-x-[150%] skew-x-[-20deg] bg-white/40 transition-transform duration-700 ease-out group-hover:translate-x-[150%]" />
-          </div>
-          
-          <Zap className="relative z-10 h-4 w-4 fill-[#07140c] text-[#07140c] transition-transform duration-300 group-hover:scale-110" />
-          <span className="relative z-10 font-mono tracking-wide text-[#07140c]">
-            {summary?.sparksBalance ?? sparks} Sparks
-          </span>
-        </button>
+        {/* SPARKS BUTTON */}
+        {summaryLoading && userId ? (
+          <div className="h-9 w-28 animate-pulse rounded-full bg-white/10" aria-label="Loading Sparks balance" />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setLedgerModalOpen(true)}
+            aria-label={`Sparks balance: ${summary?.sparksBalance ?? 0}. Click to open ledger.`}
+            title="Click to view Sparks & XP transaction ledger"
+            className="app-gradient-btn group relative flex h-9 items-center justify-center gap-1.5 sm:gap-2 rounded-full border border-[#3ae484]/60 px-3 sm:px-4 text-sm font-bold text-[#07140c] shadow-xs transition-all duration-300 hover:scale-105"
+          >
+            <Zap className="relative z-10 h-4 w-4 fill-[#07140c] text-[#07140c]" />
+            <span className="relative z-10 font-mono tracking-wide text-[#07140c]">
+              {summary?.sparksBalance ?? 0} <span className="hidden sm:inline">Sparks</span>
+            </span>
+          </button>
+        )}
 
         {/* STREAK SHIELDS BUTTON */}
-        <button
-          type="button"
-          onClick={() => setShieldModalOpen(true)}
-          title="Streak Shield Inventory"
-          className="group relative flex h-9 items-center justify-center gap-2 rounded-full border border-blue-400/30 bg-blue-500/10 px-3 sm:px-4 text-sm font-bold text-blue-500 dark:text-blue-400 shadow-xs transition-all duration-300 hover:scale-105 hover:bg-blue-500/20"
-        >
-          <Shield className="h-4 w-4 fill-blue-500/20 text-blue-500 dark:text-blue-400 transition-transform duration-300 group-hover:scale-110" />
-          <span className="font-mono tracking-wide">{summary?.shields ?? 0}</span>
-        </button>
+        {summaryLoading && userId ? (
+          <div className="h-9 w-16 animate-pulse rounded-full bg-white/10" aria-label="Loading Shield count" />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setShieldModalOpen(true)}
+            aria-label={`Streak Shields: ${shieldCount}`}
+            title="Streak Defense & Shield Inventory"
+            className="group relative flex h-9 items-center justify-center gap-1.5 rounded-full border border-blue-400/30 bg-blue-500/10 px-3 sm:px-3.5 text-sm font-bold text-blue-500 dark:text-blue-400 shadow-xs transition-all duration-300 hover:scale-105 hover:bg-blue-500/20"
+          >
+            <Shield className="h-4 w-4 fill-blue-500/20 text-blue-500 dark:text-blue-400" />
+            <span className="font-mono tracking-wide">{shieldCount}</span>
+          </button>
+        )}
 
         {/* LEVEL BUTTON */}
-        <button
-          type="button"
-          onClick={() => setLevelModalOpen(true)}
-          title="Player Level & Progression"
-          className="flex h-9 items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 sm:px-4 text-sm font-bold text-slate-800 shadow-xs transition-all duration-300 hover:scale-105 hover:bg-slate-100 dark:border-[var(--c-border)] dark:bg-[var(--c-surface-soft)] dark:text-[var(--c-text)] dark:hover:bg-[var(--c-surface)]"
-        >
-          <span className="text-xs font-black uppercase tracking-wider text-slate-400 dark:text-[var(--c-muted)]">LVL</span>
-          <span className="font-mono">{level}</span>
-        </button>
+        {summaryLoading && userId ? (
+          <div className="h-9 w-20 animate-pulse rounded-full bg-white/10" aria-label="Loading Level" />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setLevelModalOpen(true)}
+            aria-label={`Player Level ${level}`}
+            title="Player Level & Progression"
+            className="flex h-9 items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 sm:px-3.5 text-sm font-bold text-slate-800 shadow-xs transition-all duration-300 hover:scale-105 hover:bg-slate-100 dark:border-[var(--c-border)] dark:bg-[var(--c-surface-soft)] dark:text-[var(--c-text)] dark:hover:bg-[var(--c-surface)]"
+          >
+            <span className="text-xs font-black uppercase tracking-wider text-slate-400 dark:text-[var(--c-muted)]">LVL</span>
+            <span className="font-mono">{level}</span>
+          </button>
+        )}
+
+        {/* LEADERBOARD RANK PILL (shown only when real rank exists) */}
+        {userRankEntry && (
+          <Link
+            href="/leaderboard"
+            aria-label={`Global leaderboard rank #${userRankEntry.rank}`}
+            title={`Global Rank #${userRankEntry.rank} (${userRankEntry.totalXp.toLocaleString()} XP)`}
+            className="hidden sm:flex h-9 items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 text-xs font-bold text-amber-400 transition-all hover:scale-105 hover:bg-amber-500/20"
+          >
+            <Trophy className="h-3.5 w-3.5" />
+            <span className="font-mono">#{userRankEntry.rank}</span>
+            {userRankEntry.trend === "up" && <ChevronUp className="h-3 w-3 text-emerald-400" />}
+            {userRankEntry.trend === "down" && <ChevronDown className="h-3 w-3 text-rose-400" />}
+          </Link>
+        )}
 
         {/* THEME TOGGLE */}
         <button
+          type="button"
           onClick={toggleTheme}
           className="flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition-all hover:bg-slate-100 hover:text-slate-900 dark:text-[var(--c-muted)] dark:hover:bg-white/[0.05] dark:hover:text-[var(--c-text)]"
-          aria-label="Toggle Theme"
+          aria-label="Toggle dark or light theme"
         >
           {theme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
         </button>
@@ -238,33 +304,34 @@ export default function PlayerStatusBar() {
         {/* NOTIFICATIONS */}
         <div className="relative">
           <button
-            onClick={() => {
-              setNotifOpen((prev) => !prev);
-              if (userId && summary?.unreadNotifications) {
-                markReadMutation.mutate(userId);
-              }
-            }}
+            type="button"
+            onClick={() => setNotifOpen((prev) => !prev)}
             className="relative flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition-all hover:bg-slate-100 hover:text-slate-900 dark:text-[var(--c-muted)] dark:hover:bg-white/[0.05] dark:hover:text-[var(--c-text)]"
-            aria-label="Notifications"
+            aria-label={`Notifications (${unreadCount} unread)`}
+            aria-expanded={notifOpen}
           >
             <Bell className="h-5 w-5" />
-            {summary?.unreadNotifications ? (
-              <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#0c0d11]"></span>
-            ) : null}
+            {unreadCount > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white ring-2 ring-white dark:ring-[#0c0d11]">
+                {unreadCount > 9 ? "9+" : unreadCount}
+              </span>
+            )}
           </button>
 
-          {/* Notifications Dropdown Panel */}
           {notifOpen && (
-            <div 
+            <div
               className="absolute right-0 top-11 z-50 w-80 sm:w-96 rounded-2xl border border-[var(--c-border)] bg-[var(--c-surface)] p-4 shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-200"
-              style={{ backgroundColor: 'var(--c-surface)' }}
+              style={{ backgroundColor: "var(--c-surface)" }}
             >
               <div className="flex items-center justify-between pb-3 border-b border-[var(--c-border)]/50">
-                <span className="font-bold text-sm text-[var(--c-text)]">Notifications</span>
-                {notifications.length > 0 && userId && (
-                  <button 
+                <span className="font-bold text-sm text-[var(--c-text)]">
+                  Notifications {unreadCount > 0 ? `(${unreadCount} unread)` : ""}
+                </span>
+                {unreadCount > 0 && userId && (
+                  <button
+                    type="button"
                     onClick={() => markReadMutation.mutate(userId)}
-                    className="text-xs text-[var(--c-primary)] hover:underline font-medium"
+                    className="text-xs app-gradient-text hover:underline font-medium"
                   >
                     Mark all read
                   </button>
@@ -278,22 +345,31 @@ export default function PlayerStatusBar() {
                   </div>
                 ) : (
                   notifications.map((n) => (
-                    <div 
+                    <button
+                      type="button"
                       key={n.id}
-                      className={`p-3 rounded-xl border text-xs transition-colors ${
-                        n.readAt 
-                          ? 'border-[var(--c-border)]/40 bg-[var(--c-surface-soft)]/40 text-[var(--c-muted)]' 
-                          : 'border-[var(--c-primary)]/30 bg-[var(--c-primary)]/5 text-[var(--c-text)]'
+                      onClick={() => {
+                        if (!n.readAt && userId) {
+                          markOneReadMutation.mutate({ userId, notificationId: n.id });
+                        }
+                      }}
+                      className={`w-full text-left p-3 rounded-xl border text-xs transition-colors ${
+                        n.readAt
+                          ? "border-[var(--c-border)]/40 bg-[var(--c-surface-soft)]/40 text-[var(--c-muted)]"
+                          : "border-[#3ae484]/40 bg-[#3ae484]/10 text-[var(--c-text)] hover:border-[#3ae484]"
                       }`}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-sm">{n.title}</span>
-                        <span className="text-[10px] text-[var(--c-muted)]">
-                          {new Date(n.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-sm flex items-center gap-1.5">
+                          {!n.readAt && <span className="h-2 w-2 rounded-full bg-[image:var(--c-flame)] shrink-0" />}
+                          {n.title}
+                        </span>
+                        <span className="text-[10px] text-[var(--c-muted)] shrink-0">
+                          {new Date(n.createdAt).toLocaleDateString([], { month: "short", day: "numeric" })}
                         </span>
                       </div>
                       <p className="mt-1 text-[var(--c-muted)] leading-relaxed">{n.body}</p>
-                    </div>
+                    </button>
                   ))
                 )}
               </div>
@@ -304,9 +380,13 @@ export default function PlayerStatusBar() {
         {/* AVATAR */}
         <Link
           href="/profile"
-          className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-[#07140c] transition-all hover:border-[#a8fe43] hover:text-[#07140c] dark:border-[var(--c-border)] dark:bg-[var(--c-surface-soft)] dark:text-[#a8fe43] dark:hover:border-[var(--c-primary)]"
+          aria-label="Open profile"
+          className="relative flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-[#07140c] transition-all hover:border-[#3ae484] dark:border-[var(--c-border)] dark:bg-[var(--c-surface-soft)] dark:text-[#3ae484] dark:hover:border-[#3ae484]"
         >
           <User className="h-5 w-5" />
+          {userPlan === "ELITE" && (
+            <span className="absolute -top-1.5 -right-1 text-[11px]" title="Elite Member">👑</span>
+          )}
         </Link>
       </div>
 
@@ -326,7 +406,6 @@ export default function PlayerStatusBar() {
               boxShadow: "0 0 80px rgba(59,130,246,0.1), 0 25px 60px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.05)",
             }}
           >
-            {/* Decorative top gradient */}
             <div
               style={{
                 position: "absolute", top: 0, left: 0, right: 0, height: "130px",
@@ -335,16 +414,16 @@ export default function PlayerStatusBar() {
               }}
             />
 
-            {/* Close button */}
             <button
+              type="button"
               onClick={() => setShieldModalOpen(false)}
+              aria-label="Close Streak Defense modal"
               className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-full transition-all duration-200"
               style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.08)" }}
             >
               <X className="h-4 w-4 text-white/50" />
             </button>
 
-            {/* Header */}
             <div className="relative px-7 pt-7 pb-2">
               <div className="flex items-start gap-4">
                 <div className="relative flex-shrink-0">
@@ -368,15 +447,13 @@ export default function PlayerStatusBar() {
                 </div>
               </div>
 
-              {/* AUTO-PROTECTION STATUS PILL */}
               <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2 text-[11px] text-emerald-300">
                 <CheckCircle2 className="h-4 w-4 flex-shrink-0 text-emerald-400" />
                 <span>
-                  <strong>Auto-Streak Defense Active:</strong> Available shields will automatically step in if an active streak (&ge;2 days) misses a day.
+                  <strong>Auto-Streak Defense Active:</strong> Nightly cron automatically deploys available shields if an active streak (&ge;2 days) misses a scheduled day.
                 </span>
               </div>
 
-              {/* SUB-TABS */}
               <div className="mt-4 flex rounded-xl border border-white/10 bg-white/5 p-1 text-xs font-semibold">
                 <button
                   type="button"
@@ -417,7 +494,6 @@ export default function PlayerStatusBar() {
               </div>
             </div>
 
-            {/* HISTORICAL DATE PICKER (for Shield & Recovery tabs) */}
             {protectionTab !== "FREEZE" && (
               <div className="px-7 pt-2 pb-1">
                 <div className="mb-2 flex items-center justify-between text-[11px] text-white/50">
@@ -430,50 +506,25 @@ export default function PlayerStatusBar() {
                 </div>
 
                 <div className="grid grid-cols-4 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDateOption("yesterday")}
-                    className={`rounded-lg py-1.5 text-[11px] font-medium border transition-all ${
-                      selectedDateOption === "yesterday"
-                        ? "border-blue-400 bg-blue-500/20 text-blue-200"
-                        : "border-white/10 bg-white/5 text-white/60 hover:text-white"
-                    }`}
-                  >
-                    Yesterday
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDateOption("2days")}
-                    className={`rounded-lg py-1.5 text-[11px] font-medium border transition-all ${
-                      selectedDateOption === "2days"
-                        ? "border-blue-400 bg-blue-500/20 text-blue-200"
-                        : "border-white/10 bg-white/5 text-white/60 hover:text-white"
-                    }`}
-                  >
-                    2 Days Ago
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDateOption("3days")}
-                    className={`rounded-lg py-1.5 text-[11px] font-medium border transition-all ${
-                      selectedDateOption === "3days"
-                        ? "border-blue-400 bg-blue-500/20 text-blue-200"
-                        : "border-white/10 bg-white/5 text-white/60 hover:text-white"
-                    }`}
-                  >
-                    3 Days Ago
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDateOption("custom")}
-                    className={`rounded-lg py-1.5 text-[11px] font-medium border transition-all ${
-                      selectedDateOption === "custom"
-                        ? "border-blue-400 bg-blue-500/20 text-blue-200"
-                        : "border-white/10 bg-white/5 text-white/60 hover:text-white"
-                    }`}
-                  >
-                    Custom...
-                  </button>
+                  {[
+                    { id: "yesterday", label: "Yesterday" },
+                    { id: "2days", label: "2 Days Ago" },
+                    { id: "3days", label: "3 Days Ago" },
+                    { id: "custom", label: "Custom..." },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setSelectedDateOption(opt.id)}
+                      className={`rounded-lg py-1.5 text-[11px] font-medium border transition-all ${
+                        selectedDateOption === opt.id
+                          ? "border-blue-400 bg-blue-500/20 text-blue-200"
+                          : "border-white/10 bg-white/5 text-white/60 hover:text-white"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
 
                 {selectedDateOption === "custom" && (
@@ -490,17 +541,15 @@ export default function PlayerStatusBar() {
               </div>
             )}
 
-            {/* TAB CONTENT */}
             <div className="px-7 pt-3 pb-2">
               {protectionTab === "FREEZE" ? (
-                /* FREEZE TAB */
                 <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-5 text-center">
                   <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-emerald-400/40 bg-emerald-400/15 text-emerald-300">
                     <Snowflake className="h-6 w-6" />
                   </div>
                   <h4 className="text-base font-bold text-white">24-Hour Streak Freeze</h4>
                   <p className="mt-1 text-xs text-emerald-200/80 leading-relaxed">
-                    Going on vacation, feeling unwell, or traveling? A Streak Freeze halts all routines for 24 hours. Your streaks will not break even with 0 check-ins.
+                    Going on vacation or recovering from illness? A Streak Freeze halts all routines for 24 hours without breaking streaks.
                   </p>
                   <div className="mt-4 flex items-center justify-center gap-2">
                     <button
@@ -519,10 +568,9 @@ export default function PlayerStatusBar() {
                   </div>
                 </div>
               ) : (
-                /* SHIELD / RECOVERY HABIT LIST */
                 <div>
                   <div className="mb-2 text-[10px] uppercase font-bold tracking-wider text-white/40">
-                    {protectionTab === "SHIELD" ? "Select habit to protect:" : "Select habit streak to recover:"}
+                    {protectionTab === "SHIELD" ? "Select habit to protect (up to 7 days back):" : "Select habit streak to recover (up to 14 days back):"}
                   </div>
 
                   {habits.length === 0 ? (
@@ -581,7 +629,6 @@ export default function PlayerStatusBar() {
               )}
             </div>
 
-            {/* Footer */}
             <div
               className="mt-3 flex items-center justify-between px-7 py-4"
               style={{ borderTop: "1px solid rgba(255,255,255,0.08)", background: "rgba(0,0,0,0.2)" }}
@@ -598,7 +645,7 @@ export default function PlayerStatusBar() {
               <button
                 type="button"
                 onClick={() => setShieldModalOpen(false)}
-                className="rounded-xl border border-white/10 bg-white/10 px-5 py-2 text-xs font-semibold text-white/80 hover:bg-white/15 transition-all"
+                className="rounded-lg bg-white/10 px-4 py-1.5 text-xs font-semibold text-white hover:bg-white/20"
               >
                 Close
               </button>
@@ -612,52 +659,28 @@ export default function PlayerStatusBar() {
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           onClick={() => setLevelModalOpen(false)}
-          style={{ backgroundColor: "rgba(0,0,0,0.7)", backdropFilter: "blur(12px)" }}
+          style={{ backgroundColor: "rgba(0,0,0,0.78)", backdropFilter: "blur(12px)" }}
         >
           <div
-            className="relative w-full max-w-[420px] overflow-hidden rounded-[24px] text-white"
+            className="app-spotlight relative w-full max-w-[420px] overflow-hidden rounded-[28px] text-[var(--c-text)]"
             onClick={(e) => e.stopPropagation()}
-            style={{
-              background: "linear-gradient(165deg, #0F1D17 0%, #0A1410 40%, #0D1A14 100%)",
-              border: "1px solid rgba(16,185,129,0.12)",
-              boxShadow: "0 0 80px rgba(16,185,129,0.06), 0 25px 60px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.03)",
-            }}
           >
-            {/* Decorative top gradient */}
-            <div
-              style={{
-                position: "absolute", top: 0, left: 0, right: 0, height: "140px",
-                background: "radial-gradient(ellipse 50% 70% at 50% 0%, rgba(16,185,129,0.1) 0%, transparent 70%)",
-                pointerEvents: "none",
-              }}
-            />
-
-            {/* Close button */}
             <button
+              type="button"
               onClick={() => setLevelModalOpen(false)}
-              className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-full transition-all duration-200"
-              style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.08)" }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.12)"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.06)"; }}
+              className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-[var(--c-border-strong)] bg-[var(--c-inset)] text-[var(--c-muted)] transition-all hover:text-[var(--c-text)] cursor-pointer"
             >
-              <X className="h-4 w-4 text-white/50" />
+              <X className="h-4 w-4" />
             </button>
 
-            {/* Header with Circular Level Badge */}
             <div className="relative flex flex-col items-center px-7 pt-8 pb-0">
-              {/* Circular progress ring */}
               <div className="relative mb-4">
                 <svg width="96" height="96" viewBox="0 0 96 96" className="rotate-[-90deg]">
-                  {/* Background ring */}
+                  <circle cx="48" cy="48" r="42" fill="none" stroke="var(--c-border)" strokeWidth="5" />
                   <circle
-                    cx="48" cy="48" r="42"
-                    fill="none"
-                    stroke="rgba(255,255,255,0.06)"
-                    strokeWidth="5"
-                  />
-                  {/* Progress ring */}
-                  <circle
-                    cx="48" cy="48" r="42"
+                    cx="48"
+                    cy="48"
+                    r="42"
                     fill="none"
                     stroke="url(#levelGradient)"
                     strokeWidth="5"
@@ -668,189 +691,121 @@ export default function PlayerStatusBar() {
                   />
                   <defs>
                     <linearGradient id="levelGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor="#10B981" />
-                      <stop offset="50%" stopColor="#34D399" />
+                      <stop offset="0%" stopColor="#14b87e" />
+                      <stop offset="50%" stopColor="#3ae484" />
                       <stop offset="100%" stopColor="#a8fe43" />
                     </linearGradient>
                   </defs>
                 </svg>
-                {/* Level number inside ring */}
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-[10px] font-bold uppercase tracking-[0.2em]" style={{ color: "rgba(255,255,255,0.35)" }}>
+                  <span className="app-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--c-faint)]">
                     LVL
                   </span>
-                  <span
-                    className="text-[28px] font-black leading-none"
-                    style={{ color: "#a8fe43", textShadow: "0 0 20px rgba(168,254,67,0.35)" }}
-                  >
-                    {level}
-                  </span>
+                  <span className="app-streak-num app-display text-[28px] font-bold leading-none">{level}</span>
                 </div>
               </div>
 
-              <h3 className="text-[18px] font-bold tracking-tight text-white">Player Progression</h3>
-              <p className="mt-1 text-[13px] font-medium" style={{ color: "rgba(255,255,255,0.4)" }}>
+              <h3 className="app-display text-[19px] font-semibold tracking-tight text-[var(--c-text)]">
+                Player Progression
+              </h3>
+              <p className="mt-1 text-[13px] font-medium text-[var(--c-muted)]">
                 {totalXp.toLocaleString()} Lifetime XP earned
               </p>
             </div>
 
-            {/* XP Progress section */}
             <div className="mx-7 mt-6">
-              <div
-                className="rounded-2xl p-5"
-                style={{
-                  background: "rgba(255,255,255,0.025)",
-                  border: "1px solid rgba(255,255,255,0.06)",
-                }}
-              >
+              <div className="app-inset p-5">
                 <div className="flex items-center justify-between mb-3">
-                  <span className="text-[12px] font-semibold" style={{ color: "rgba(255,255,255,0.5)" }}>
-                    Progress to Level {level + 1}
-                  </span>
-                  <span
-                    className="text-[13px] font-bold tabular-nums"
-                    style={{ color: "#a8fe43" }}
-                  >
-                    {levelProgress}%
-                  </span>
+                  <span className="text-[12px] font-medium text-[var(--c-muted)]">Progress to Level {level + 1}</span>
+                  <span className="app-mono text-[13px] font-bold app-gradient-text">{levelProgress}%</span>
                 </div>
 
-                {/* XP Bar */}
-                <div
-                  className="relative h-3 w-full overflow-hidden rounded-full"
-                  style={{ background: "rgba(255,255,255,0.06)" }}
-                >
+                <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-[var(--c-heat-0)]">
                   <div
                     className="absolute inset-y-0 left-0 rounded-full"
                     style={{
                       width: `${levelProgress}%`,
-                      background: "linear-gradient(90deg, #059669 0%, #10B981 35%, #34D399 70%, #a8fe43 100%)",
-                      boxShadow: "0 0 12px rgba(168,254,67,0.4), inset 0 1px 0 rgba(255,255,255,0.15)",
+                      background: "var(--c-flame-h)",
                       transition: "width 1s ease-out",
                     }}
                   />
-                  {/* Shimmer effect */}
-                  <div
-                    className="absolute inset-y-0 left-0 rounded-full"
-                    style={{
-                      width: `${levelProgress}%`,
-                      background: "linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.15) 50%, transparent 100%)",
-                      backgroundSize: "200% 100%",
-                      animation: "shimmer 2s linear infinite",
-                    }}
-                  />
                 </div>
 
-                <div className="mt-3 flex items-center justify-between">
-                  <span className="text-[11px] font-medium tabular-nums" style={{ color: "rgba(255,255,255,0.3)" }}>
-                    {xpInCurrentLevel.toLocaleString()} XP
-                  </span>
-                  <span className="text-[11px] font-medium tabular-nums" style={{ color: "rgba(255,255,255,0.3)" }}>
-                    {xpNeeded.toLocaleString()} XP needed
-                  </span>
+                <div className="mt-3 flex items-center justify-between text-[11px] font-medium text-[var(--c-faint)] app-mono">
+                  <span>{xpInCurrentLevel.toLocaleString()} XP</span>
+                  <span>{xpNeeded.toLocaleString()} XP needed</span>
                 </div>
               </div>
             </div>
 
-            {/* Rewards Info */}
             <div className="mx-7 mt-4 grid grid-cols-2 gap-3">
-              <div
-                className="flex items-center gap-3 rounded-xl p-3.5"
-                style={{
-                  background: "rgba(255,255,255,0.025)",
-                  border: "1px solid rgba(255,255,255,0.05)",
-                }}
-              >
-                <div
-                  className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl"
-                  style={{ background: "rgba(245,158,11,0.1)", border: "1px solid rgba(245,158,11,0.15)" }}
-                >
-                  <Sparkles className="h-4 w-4 text-amber-400" style={{ filter: "drop-shadow(0 0 4px rgba(245,158,11,0.3))" }} />
+              <div className="app-inset flex items-center gap-3 p-3.5">
+                <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-amber-400/25 bg-amber-400/10">
+                  <Sparkles className="h-4 w-4 text-amber-400" />
                 </div>
                 <div>
-                  <span className="block text-[14px] font-bold text-white">+10 XP</span>
-                  <span className="block text-[11px]" style={{ color: "rgba(255,255,255,0.35)" }}>per habit</span>
+                  <span className="block text-[14px] font-bold text-[var(--c-text)]">+10 XP</span>
+                  <span className="block text-[11px] text-[var(--c-faint)]">per habit</span>
                 </div>
               </div>
 
-              <div
-                className="flex items-center gap-3 rounded-xl p-3.5"
-                style={{
-                  background: "rgba(255,255,255,0.025)",
-                  border: "1px solid rgba(255,255,255,0.05)",
-                }}
-              >
-                <div
-                  className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl"
-                  style={{ background: "rgba(16,185,129,0.1)", border: "1px solid rgba(16,185,129,0.15)" }}
-                >
-                  <Zap className="h-4 w-4 text-emerald-400" style={{ filter: "drop-shadow(0 0 4px rgba(16,185,129,0.3))" }} />
+              <div className="app-inset flex items-center gap-3 p-3.5">
+                <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-[#3ae484]/25 bg-[#3ae484]/10">
+                  <Zap className="h-4 w-4 text-[#3ae484]" />
                 </div>
                 <div>
-                  <span className="block text-[14px] font-bold text-white">+5 Sparks</span>
-                  <span className="block text-[11px]" style={{ color: "rgba(255,255,255,0.35)" }}>per completion</span>
+                  <span className="block text-[14px] font-bold text-[var(--c-text)]">+5 Sparks</span>
+                  <span className="block text-[11px] text-[var(--c-faint)]">per completion</span>
                 </div>
               </div>
             </div>
 
-            {/* Level milestones */}
-            <div className="mx-7 mt-4 mb-2">
+            <div className="mx-7 mt-5 mb-2">
               <div className="flex items-center gap-2 mb-3">
-                <div className="h-px flex-1" style={{ background: "rgba(255,255,255,0.06)" }} />
-                <span className="text-[10px] font-bold uppercase tracking-[0.15em]" style={{ color: "rgba(255,255,255,0.25)" }}>
+                <div className="h-px flex-1 bg-[var(--c-border)]" />
+                <span className="app-mono text-[10px] font-bold uppercase tracking-[0.15em] text-[var(--c-faint)]">
                   Level Roadmap
                 </span>
-                <div className="h-px flex-1" style={{ background: "rgba(255,255,255,0.06)" }} />
+                <div className="h-px flex-1 bg-[var(--c-border)]" />
               </div>
 
               <div className="flex items-center justify-between px-1">
                 {[1, 5, 10, 25, 50].map((milestone) => (
                   <div key={milestone} className="flex flex-col items-center gap-1.5">
                     <div
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-[11px] font-bold"
-                      style={{
-                        background: level >= milestone ? "rgba(16,185,129,0.15)" : "rgba(255,255,255,0.03)",
-                        border: `1px solid ${level >= milestone ? "rgba(16,185,129,0.25)" : "rgba(255,255,255,0.06)"}`,
-                        color: level >= milestone ? "#34D399" : "rgba(255,255,255,0.2)",
-                        boxShadow: level >= milestone ? "0 0 8px rgba(16,185,129,0.1)" : "none",
-                      }}
+                      className={`app-mono flex h-8 w-8 items-center justify-center rounded-lg border text-[11px] font-bold ${
+                        level >= milestone
+                          ? "border-[#3ae484]/40 bg-[#3ae484]/15"
+                          : "border-[var(--c-border)] bg-[var(--c-inset)] text-[var(--c-faint)]"
+                      }`}
                     >
-                      {milestone}
+                      <span className={level >= milestone ? "app-gradient-text" : ""}>{milestone}</span>
                     </div>
-                    <span className="text-[9px] font-medium" style={{ color: level >= milestone ? "rgba(52,211,153,0.6)" : "rgba(255,255,255,0.15)" }}>
-                      {milestone === 1 ? "Start" : milestone === 5 ? "Rising" : milestone === 10 ? "Solid" : milestone === 25 ? "Elite" : "Legend"}
+                    <span
+                      className={`text-[10px] font-medium ${
+                        level >= milestone ? "app-gradient-text font-semibold" : "text-[var(--c-faint)]"
+                      }`}
+                    >
+                      {milestone === 1
+                        ? "Start"
+                        : milestone === 5
+                          ? "Rising"
+                          : milestone === 10
+                            ? "Solid"
+                            : milestone === 25
+                              ? "Elite"
+                              : "Legend"}
                     </span>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Footer */}
-            <div
-              className="mt-4 flex justify-end px-7 py-4"
-              style={{ borderTop: "1px solid rgba(255,255,255,0.06)", background: "rgba(0,0,0,0.15)" }}
-            >
+            <div className="mt-4 flex justify-end border-t border-[var(--c-border)] bg-[var(--c-inset)] px-7 py-4">
               <button
                 type="button"
                 onClick={() => setLevelModalOpen(false)}
-                className="transition-all duration-200"
-                style={{
-                  padding: "7px 24px",
-                  borderRadius: "12px",
-                  fontSize: "13px",
-                  fontWeight: 600,
-                  background: "rgba(16,185,129,0.12)",
-                  border: "1px solid rgba(16,185,129,0.2)",
-                  color: "#34D399",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = "rgba(16,185,129,0.2)";
-                  e.currentTarget.style.borderColor = "rgba(16,185,129,0.35)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "rgba(16,185,129,0.12)";
-                  e.currentTarget.style.borderColor = "rgba(16,185,129,0.2)";
-                }}
+                className="app-btn app-btn-primary px-6 py-2.5 text-xs"
               >
                 Done
               </button>
@@ -859,18 +814,7 @@ export default function PlayerStatusBar() {
         </div>
       )}
 
-      {/* Keyframe animations */}
-      <TransactionLedgerModal
-        isOpen={ledgerModalOpen}
-        onClose={() => setLedgerModalOpen(false)}
-      />
-
-      <style dangerouslySetInnerHTML={{ __html: `
-        @keyframes shimmer {
-          0% { background-position: -200% 0; }
-          100% { background-position: 200% 0; }
-        }
-      `}} />
+      <TransactionLedgerModal isOpen={ledgerModalOpen} onClose={() => setLedgerModalOpen(false)} />
     </>
   );
 }

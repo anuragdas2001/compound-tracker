@@ -1,30 +1,36 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSparksState } from "../../store/gamification";
-import { Plus, Sparkles } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { useHabits } from "@repo/query/habits/useHabits";
-import { useCreateHabit, useDeleteHabit, useToggleHabit, useUpdateHabit, useArchiveHabit } from "@repo/query/habits/useMutations";
-import { useShieldUsages } from "@repo/query/gamification/useGamificationMutations";
+import {
+  useCreateHabit,
+  useDeleteHabit,
+  useToggleHabit,
+  useUpdateHabit,
+  useArchiveHabit,
+} from "@repo/query/habits/useMutations";
+import { useInventory, useShieldUsages } from "@repo/query/gamification/useGamificationMutations";
+import { useUserSettings, useUpdateSettings } from "@repo/query/users/useUserMutations";
 import { gamificationQueryKeys } from "@repo/query/gamification/queryKeys";
-import { Badge } from "@repo/ui/badge";
-import { Button } from "@repo/ui/button";
 import { toast } from "react-hot-toast";
 
 import { AddHabitModal } from "../../components/habits/add-habit-modal";
 import { ArchivedView } from "../../components/habits/archived-view";
-import { C, weekDays } from "../../components/habits/constants";
+import { weekDays } from "../../components/habits/constants";
 import type { HabitTabId } from "../../components/habits/constants";
+import { APP_THEME_COLORS } from "../../components/habits/habit-icons";
 import { HabitTabs } from "../../components/habits/habit-tabs";
 import { InsightsView } from "../../components/habits/insights-view";
 import { SettingsView } from "../../components/habits/settings-view";
 import { StoreView } from "../../components/habits/store-view";
 import { TodayView } from "../../components/habits/today-view";
 import type { Habit, HabitRow } from "../../components/habits/types";
-import { baseMonday, currentStreak, getGreeting, getWeek, habitStreak } from "../../components/habits/utils";
+import { baseMonday, getGreeting, getWeek, habitStreak } from "../../components/habits/utils";
 
 type FetchedHabit = {
   id: string;
@@ -34,6 +40,8 @@ type FetchedHabit = {
   time?: string | null;
   logs?: Habit["logs"] | null;
   color?: string | null;
+  icon?: string | null;
+  category?: string | null;
   mode?: string | null;
   days?: number[] | null;
   perWeek?: number | null;
@@ -49,8 +57,15 @@ export default function MomentumApp() {
   const queryClient = useQueryClient();
   const { data: session } = useSession();
   const userId = (session?.user as any)?.id;
+  const userPlan = (session?.user as any)?.plan || "STARTER";
+  const dayCutoffHour = (session?.user as any)?.dayCutoffHour ?? 0;
+
   const { data: fetchedHabits = [] } = useHabits(userId);
   const { data: shieldUsages = [] } = useShieldUsages(userId);
+  const { data: inventory = [] } = useInventory(userId);
+  const { data: userSettings } = useUserSettings(userId);
+  const updateSettingsMutation = useUpdateSettings();
+
   const createHabitMutation = useCreateHabit();
   const deleteHabitMutation = useDeleteHabit();
   const toggleHabitMutation = useToggleHabit();
@@ -60,7 +75,8 @@ export default function MomentumApp() {
     return (fetchedHabits as FetchedHabit[]).map((h) => ({
       id: h.id,
       name: h.title || h.name || "",
-      category: h.description || h.time || undefined,
+      category: h.category || h.description || h.time || undefined,
+      icon: h.icon || undefined,
       best: 0,
       logs: h.logs || [],
       color: h.color || undefined,
@@ -76,7 +92,21 @@ export default function MomentumApp() {
   }, [fetchedHabits]);
 
   const [sparks, setSparks] = useSparksState();
-  const [primaryColor, setPrimaryColor] = useState("22, 163, 74");
+  const [localActiveTheme, setLocalActiveTheme] = useState<string | null>(null);
+  const [localOwnedThemes, setLocalOwnedThemes] = useState<string[]>(["green"]);
+
+  const dbOwnedThemes = useMemo(() => {
+    const owned = new Set<string>(["green", ...localOwnedThemes]);
+    for (const item of inventory) {
+      if (item.powerUpType?.startsWith("THEME_") && item.quantity > 0) {
+        owned.add(item.powerUpType.replace("THEME_", "").toLowerCase());
+      }
+    }
+    return Array.from(owned);
+  }, [inventory, localOwnedThemes]);
+
+  const activeTheme = localActiveTheme || userSettings?.activeTheme || "green";
+  const primaryColor = APP_THEME_COLORS[activeTheme] || "22, 163, 74";
 
   const [addOpen, setAddOpen] = useState(false);
   const [weekOffset, setWeekOffset] = useState(0);
@@ -85,11 +115,18 @@ export default function MomentumApp() {
   const todayIndex = (new Date().getDay() + 6) % 7;
   const [dailyNote, setDailyNote] = useState("");
 
-  const [ownedThemes, setOwnedThemes] = useState(["green"]);
-  const [activeTheme, setActiveTheme] = useState("green");
-
   const [editingHabitId, setEditingHabitId] = useState<string | null>(null);
   const updateHabitMutation = useUpdateHabit();
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("new") === "true") {
+        setEditingHabitId(null);
+        setAddOpen(true);
+      }
+    }
+  }, []);
 
   const toggleDay = (habitId: string, dayIndex: number, weekOff: number = weekOffset) => {
     const habit = habits.find((h) => h.id === habitId);
@@ -146,7 +183,7 @@ export default function MomentumApp() {
         },
         onError: (error: any) => {
           toast.error(error.response?.data?.message || error.message || "Failed to sync habit status.");
-        }
+        },
       }
     );
   };
@@ -168,8 +205,6 @@ export default function MomentumApp() {
   };
 
   const saveHabit = (draft: any) => {
-    const userId = (session?.user as any)?.id;
-
     if (editingHabitId) {
       updateHabitMutation.mutate(
         {
@@ -178,6 +213,8 @@ export default function MomentumApp() {
             title: draft.name,
             description: draft.why || undefined,
             color: draft.color,
+            icon: draft.icon,
+            category: draft.category,
             mode: draft.mode,
             days: draft.days,
             perWeek: draft.perWeek,
@@ -186,7 +223,7 @@ export default function MomentumApp() {
             unit: draft.unit,
             why: draft.why,
             mini: draft.mini,
-          }
+          },
         },
         {
           onSuccess: () => {
@@ -196,7 +233,7 @@ export default function MomentumApp() {
           },
           onError: (error: any) => {
             toast.error(error.response?.data?.message || error.message || "Failed to update habit.");
-          }
+          },
         }
       );
     } else {
@@ -205,6 +242,8 @@ export default function MomentumApp() {
           title: draft.name,
           description: draft.why || undefined,
           color: draft.color,
+          icon: draft.icon,
+          category: draft.category,
           mode: draft.mode,
           days: draft.days,
           perWeek: draft.perWeek,
@@ -213,7 +252,7 @@ export default function MomentumApp() {
           unit: draft.unit,
           why: draft.why,
           mini: draft.mini,
-          userId
+          userId,
         },
         {
           onSuccess: () => {
@@ -222,7 +261,7 @@ export default function MomentumApp() {
           },
           onError: (error: any) => {
             toast.error(error.response?.data?.message || error.message || "Failed to create habit.");
-          }
+          },
         }
       );
     }
@@ -237,11 +276,11 @@ export default function MomentumApp() {
   const habitRows = useMemo<HabitRow[]>(
     () =>
       habits.map((habit) => {
-        const week = getWeek(habit, weekOffset);
-        const streak = habitStreak(habit.logs, shieldUsages, habit.id, 0, habit);
+        const week = getWeek(habit, weekOffset, dayCutoffHour);
+        const streak = habitStreak(habit.logs, shieldUsages, habit.id, dayCutoffHour, habit);
         return { ...habit, week, streak, best: Math.max(habit.best, streak) };
       }),
-    [habits, weekOffset, shieldUsages]
+    [habits, weekOffset, shieldUsages, dayCutoffHour]
   );
 
   const greeting = getGreeting();
@@ -278,12 +317,14 @@ export default function MomentumApp() {
       <StoreView
         sparks={sparks}
         setSparks={setSparks}
-        ownedThemes={ownedThemes}
-        setOwnedThemes={setOwnedThemes}
+        ownedThemes={dbOwnedThemes}
+        setOwnedThemes={setLocalOwnedThemes}
         activeTheme={activeTheme}
-        setActiveTheme={(id, color) => {
-          setActiveTheme(id);
-          setPrimaryColor(color);
+        setActiveTheme={(id) => {
+          setLocalActiveTheme(id);
+          if (userId) {
+            updateSettingsMutation.mutate({ userId, data: { activeTheme: id } });
+          }
         }}
       />
     ),
@@ -293,44 +334,34 @@ export default function MomentumApp() {
 
   return (
     <div
-      className="min-h-screen font-sans text-[var(--c-text)] transition-colors duration-500"
+      className="min-h-screen text-[var(--c-text)] transition-colors duration-500"
       style={{
         "--color-primary": primaryColor,
-        backgroundColor: C.bg,
-        backgroundImage:
-          "linear-gradient(var(--c-grid) 1px, transparent 1px), linear-gradient(90deg, var(--c-grid) 1px, transparent 1px)",
-        backgroundSize: "40px 40px",
       } as CSSProperties}
     >
-      {/* eslint-disable-next-line @next/next/no-page-custom-font */}
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,400..600&family=JetBrains+Mono:wght@400;500&display=swap"
-      />
-
-      <main className="mx-auto max-w-7xl space-y-8 px-6 pt-16 pb-10 lg:py-10">
+      <main className="mx-auto max-w-7xl space-y-8 px-6 pt-10 pb-12 lg:py-10">
         <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-xs uppercase tracking-[0.2em] text-[var(--c-muted)]" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
-              HABIT MANAGEMENT
+            <p className="app-mono text-[11px] uppercase tracking-[0.2em] app-gradient-text font-semibold">
+              Habit Management
             </p>
-            <h1 className="mt-2 text-4xl font-semibold text-[var(--c-text)] sm:text-5xl" style={{ fontFamily: "'Fraunces', serif" }}>
+            <h1 className="app-display mt-2 text-4xl font-bold tracking-[-0.03em] text-[var(--c-text)] sm:text-5xl">
               Your Chain
             </h1>
           </div>
 
           <div className="flex items-center gap-3 self-start sm:self-auto">
-            <Button
+            <button
               type="button"
               onClick={() => {
                 setEditingHabitId(null);
                 setAddOpen(true);
               }}
-              className="group h-12 rounded-full bg-[#A8FE43] px-5 font-medium text-[#06120B] transition hover:bg-[#4ADE80] active:scale-95"
+              className="app-btn app-btn-primary group px-5 py-3 text-sm"
             >
               <Plus className="h-4 w-4 transition-transform duration-300 group-hover:rotate-90" />
               <span>New Habit</span>
-            </Button>
+            </button>
           </div>
         </div>
 
@@ -346,7 +377,8 @@ export default function MomentumApp() {
           }}
           onCreate={saveHabit}
           isSubmitting={editingHabitId ? updateHabitMutation.isPending : createHabitMutation.isPending}
-          habitToEdit={editingHabitId ? habits.find(h => h.id === editingHabitId) : null}
+          userPlan={userPlan}
+          habitToEdit={editingHabitId ? habits.find((h) => h.id === editingHabitId) : null}
         />
       )}
     </div>

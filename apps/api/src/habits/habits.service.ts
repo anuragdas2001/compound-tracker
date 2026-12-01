@@ -1,8 +1,13 @@
 import { Injectable, ForbiddenException, NotFoundException, BadRequestException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { GamificationService } from "../gamification/gamification.service";
-
 import { CreateHabitDto, UpdateHabitDto } from "@repo/api";
+import {
+  dateKeyToWeekdayIndex,
+  parseDateKeyToUtcNoon,
+  resolveTargetDateKey,
+  toLogicalDateKey,
+} from "../common/date.utils";
 
 @Injectable()
 export class HabitsService {
@@ -11,10 +16,35 @@ export class HabitsService {
     private readonly gamificationService: GamificationService,
   ) {}
 
-  async create(
-    userId: string,
-    dto: CreateHabitDto,
-  ) {
+  private async getUserTimeContext(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        dayCutoffHour: true,
+        settings: { select: { timezone: true } },
+      },
+    });
+    return {
+      dayCutoffHour: user?.dayCutoffHour ?? 0,
+      timeZone: user?.settings?.timezone || "UTC",
+    };
+  }
+
+  private async assertHabitOwnership(id: string, userId?: string) {
+    const habit = await this.prisma.habit.findUnique({
+      where: { id },
+      include: { logs: true },
+    });
+    if (!habit) {
+      throw new NotFoundException("Habit not found");
+    }
+    if (userId && habit.userId !== userId) {
+      throw new ForbiddenException("You do not have permission to access this habit.");
+    }
+    return habit;
+  }
+
+  async create(userId: string, dto: CreateHabitDto) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { plan: true },
@@ -38,9 +68,11 @@ export class HabitsService {
       }
     }
 
+    const { userId: _ignored, ...safeDto } = dto as CreateHabitDto & { userId?: string };
+
     return this.prisma.habit.create({
       data: {
-        ...dto,
+        ...safeDto,
         userId,
       },
     });
@@ -61,25 +93,12 @@ export class HabitsService {
     });
   }
 
-  async findOne(id: string) {
-    return this.prisma.habit.findUnique({
-      where: { id },
-      include: {
-        logs: true,
-      },
-    });
+  async findOne(id: string, userId?: string) {
+    return this.assertHabitOwnership(id, userId);
   }
 
-  async update(
-    id: string,
-    dto: UpdateHabitDto,
-  ) {
-    const habit = await this.prisma.habit.findUnique({
-      where: { id },
-      select: { userId: true },
-    });
-    
-    if (!habit) throw new NotFoundException("Habit not found");
+  async update(id: string, dto: UpdateHabitDto, userId?: string) {
+    const habit = await this.assertHabitOwnership(id, userId);
 
     const user = await this.prisma.user.findUnique({
       where: { id: habit.userId },
@@ -100,25 +119,24 @@ export class HabitsService {
     });
   }
 
-  async archive(id: string) {
+  async archive(id: string, userId?: string) {
+    await this.assertHabitOwnership(id, userId);
     return this.prisma.habit.update({
       where: { id },
-      data: {
-        archived: true,
-      },
+      data: { archived: true },
     });
   }
 
-  async unarchive(id: string) {
+  async unarchive(id: string, userId?: string) {
+    await this.assertHabitOwnership(id, userId);
     return this.prisma.habit.update({
       where: { id },
-      data: {
-        archived: false,
-      },
+      data: { archived: false },
     });
   }
 
-  async remove(id: string) {
+  async remove(id: string, userId?: string) {
+    await this.assertHabitOwnership(id, userId);
     await this.prisma.habitLog.deleteMany({
       where: { habitId: id },
     });
@@ -127,43 +145,38 @@ export class HabitsService {
     });
   }
 
-  async completeHabit(
-    habitId: string,
-    completedAt?: string,
-  ) {
-    const habit = await this.prisma.habit.findUnique({
-      where: { id: habitId },
-      select: { userId: true, mode: true, days: true, target: true },
-    });
+  async completeHabit(habitId: string, completedAt?: string, userId?: string) {
+    const habit = await this.assertHabitOwnership(habitId, userId);
+    const { dayCutoffHour, timeZone } = await this.getUserTimeContext(habit.userId);
 
-    if (!habit) {
-      throw new NotFoundException("Habit not found");
+    let targetDateKey: string;
+    try {
+      targetDateKey = resolveTargetDateKey(completedAt, timeZone, dayCutoffHour);
+    } catch {
+      throw new BadRequestException("Invalid completion date provided.");
     }
 
-    const date = completedAt ? new Date(completedAt) : new Date();
-
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const targetDayStart = new Date(date);
-    targetDayStart.setHours(0, 0, 0, 0);
-
-    if (targetDayStart.getTime() < todayStart.getTime()) {
+    const todayKey = toLogicalDateKey(new Date(), timeZone, dayCutoffHour);
+    if (targetDateKey < todayKey) {
       throw new BadRequestException("Cannot mark habits complete after their scheduled day has passed.");
     }
 
     if (habit.mode === "days" && habit.days && habit.days.length > 0) {
-      const dayIndex = (date.getDay() + 6) % 7;
-      const utcDayIndex = (date.getUTCDay() + 6) % 7;
-      if (!habit.days.includes(dayIndex) && !habit.days.includes(utcDayIndex)) {
+      const weekdayIdx = dateKeyToWeekdayIndex(targetDateKey);
+      if (!habit.days.includes(weekdayIdx)) {
         throw new BadRequestException("This habit is not scheduled for this day.");
       }
     }
 
     const targetVal = habit.target || 1;
+    const completedDate = completedAt && !/^\d{4}-\d{2}-\d{2}$/.test(completedAt)
+      ? new Date(completedAt)
+      : parseDateKeyToUtcNoon(targetDateKey);
+
     const log = await this.prisma.habitLog.create({
       data: {
         habitId,
-        completedAt: date,
+        completedAt: completedDate,
         value: targetVal,
       },
     });
@@ -175,35 +188,26 @@ export class HabitsService {
     return log;
   }
 
-  async toggleHabit(
-    habitId: string,
-    completedAt?: string,
-  ) {
-    const habit = await this.prisma.habit.findUnique({
-      where: { id: habitId },
-      select: { userId: true, mode: true, days: true, goal: true, target: true },
-    });
+  async toggleHabit(habitId: string, completedAt?: string, userId?: string) {
+    const habit = await this.assertHabitOwnership(habitId, userId);
+    const { dayCutoffHour, timeZone } = await this.getUserTimeContext(habit.userId);
 
-    if (!habit) {
-      throw new NotFoundException("Habit not found");
+    let targetDateKey: string;
+    try {
+      targetDateKey = resolveTargetDateKey(completedAt, timeZone, dayCutoffHour);
+    } catch {
+      throw new BadRequestException("Invalid date provided.");
     }
 
     const target = habit.target || 1;
-    const date = completedAt ? new Date(completedAt) : new Date();
-    const startOfDay = new Date(date);
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date(date);
-    endOfDay.setHours(23, 59, 59, 999);
-
-    const existingLogs = await this.prisma.habitLog.findMany({
-      where: {
-        habitId,
-        completedAt: {
-          gte: startOfDay,
-          lte: endOfDay,
-        },
-      },
+    const allLogs = await this.prisma.habitLog.findMany({
+      where: { habitId },
+      orderBy: { completedAt: "desc" },
     });
+
+    const existingLogs = allLogs.filter(
+      (l) => toLogicalDateKey(l.completedAt, timeZone, dayCutoffHour) === targetDateKey
+    );
 
     const isCurrentlyComplete = existingLogs.some((l) => (l.value ?? 1) >= target);
 
@@ -221,23 +225,21 @@ export class HabitsService {
 
       return { status: "uncompleted", value: 0, completed: false };
     } else {
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
-      const targetDayStart = new Date(date);
-      targetDayStart.setHours(0, 0, 0, 0);
-
-      if (targetDayStart.getTime() < todayStart.getTime()) {
+      const todayKey = toLogicalDateKey(new Date(), timeZone, dayCutoffHour);
+      if (targetDateKey < todayKey) {
         throw new BadRequestException("Cannot mark habits complete after their scheduled day has passed.");
       }
 
-      // Check scheduled days only if mode is "days" (flex and daily are allowed on any day)
       if (habit.mode === "days" && habit.days && habit.days.length > 0) {
-        const dayIndex = (date.getDay() + 6) % 7;
-        const utcDayIndex = (date.getUTCDay() + 6) % 7;
-        if (!habit.days.includes(dayIndex) && !habit.days.includes(utcDayIndex)) {
+        const weekdayIdx = dateKeyToWeekdayIndex(targetDateKey);
+        if (!habit.days.includes(weekdayIdx)) {
           throw new BadRequestException("This habit is not scheduled for this day.");
         }
       }
+
+      const completedDate = completedAt && !/^\d{4}-\d{2}-\d{2}$/.test(completedAt)
+        ? new Date(completedAt)
+        : parseDateKeyToUtcNoon(targetDateKey);
 
       let log;
       const firstExisting = existingLogs[0];
@@ -250,7 +252,7 @@ export class HabitsService {
         log = await this.prisma.habitLog.create({
           data: {
             habitId,
-            completedAt: date,
+            completedAt: completedDate,
             value: target,
           },
         });
@@ -264,40 +266,30 @@ export class HabitsService {
     }
   }
 
-  async updateProgress(
-    habitId: string,
-    value: number,
-    completedAt?: string,
-  ) {
-    const habit = await this.prisma.habit.findUnique({
-      where: { id: habitId },
-      select: { userId: true, mode: true, days: true, goal: true, target: true },
-    });
+  async updateProgress(habitId: string, value: number, completedAt?: string, userId?: string) {
+    const habit = await this.assertHabitOwnership(habitId, userId);
+    const { dayCutoffHour, timeZone } = await this.getUserTimeContext(habit.userId);
 
-    if (!habit) {
-      throw new NotFoundException("Habit not found");
+    let targetDateKey: string;
+    try {
+      targetDateKey = resolveTargetDateKey(completedAt, timeZone, dayCutoffHour);
+    } catch {
+      throw new BadRequestException("Invalid date provided.");
     }
 
-    const date = completedAt ? new Date(completedAt) : new Date();
-    const startOfDay = new Date(date);
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date(date);
-    endOfDay.setHours(23, 59, 59, 999);
-
-    const existingLogs = await this.prisma.habitLog.findMany({
-      where: {
-        habitId,
-        completedAt: {
-          gte: startOfDay,
-          lte: endOfDay,
-        },
-      },
+    const allLogs = await this.prisma.habitLog.findMany({
+      where: { habitId },
+      orderBy: { completedAt: "desc" },
     });
+
+    const existingLogs = allLogs.filter(
+      (l) => toLogicalDateKey(l.completedAt, timeZone, dayCutoffHour) === targetDateKey
+    );
 
     const target = habit.target || 1;
     const targetValue = Math.max(0, value);
-
     const existingLog = existingLogs[0];
+
     if (existingLog) {
       const previousValue = existingLog.value ?? 1;
 
@@ -336,18 +328,26 @@ export class HabitsService {
         return { status: "uncompleted", value: 0, completed: false };
       }
 
+      const todayKey = toLogicalDateKey(new Date(), timeZone, dayCutoffHour);
+      if (targetDateKey < todayKey) {
+        throw new BadRequestException("Cannot mark habits complete after their scheduled day has passed.");
+      }
+
       if (habit.mode === "days" && habit.days && habit.days.length > 0) {
-        const dayIndex = (date.getDay() + 6) % 7;
-        const utcDayIndex = (date.getUTCDay() + 6) % 7;
-        if (!habit.days.includes(dayIndex) && !habit.days.includes(utcDayIndex)) {
+        const weekdayIdx = dateKeyToWeekdayIndex(targetDateKey);
+        if (!habit.days.includes(weekdayIdx)) {
           throw new BadRequestException("This habit is not scheduled for this day.");
         }
       }
 
+      const completedDate = completedAt && !/^\d{4}-\d{2}-\d{2}$/.test(completedAt)
+        ? new Date(completedAt)
+        : parseDateKeyToUtcNoon(targetDateKey);
+
       const log = await this.prisma.habitLog.create({
         data: {
           habitId,
-          completedAt: date,
+          completedAt: completedDate,
           value: targetValue,
         },
       });

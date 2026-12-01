@@ -1,12 +1,11 @@
-import { IsNotEmpty, IsString } from "class-validator";
+import { IsNotEmpty, IsOptional, IsString } from "class-validator";
 
 export class ClaimChallengeDto {
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  userId!: string;
+  userId?: string;
 
   @IsNotEmpty()
   @IsString()
   challengeKey!: string;
 }
-

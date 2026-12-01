@@ -18,15 +18,12 @@ import {
   Menu,
   X,
   LogOut,
-  Flame,
   User,
   BadgeCheck,
   Zap,
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { signOut, useSession } from 'next-auth/react';
-
-const fontDisplay = { fontFamily: "'Fraunces', ui-serif, Georgia, serif" };
 
 const navItems = [
   { id: 'dashboard', label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
@@ -49,7 +46,7 @@ export function AppSidebar({
 }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { data: session, update } = useSession();
+  const { data: session } = useSession();
   const [isVerifying, setIsVerifying] = useState(false);
 
   const handleVerify = async () => {
@@ -83,42 +80,40 @@ export function AppSidebar({
     setMobileOpen(false);
   }, [pathname]);
 
+  const userPlan = ((session?.user as any)?.plan || 'STARTER') as string;
+
   return (
     <>
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,400..600&family=JetBrains+Mono:wght@400;500&display=swap"
-      />
       {/* MOBILE HEADER BUTTON */}
       <div className="fixed top-4 left-4 z-50 lg:hidden">
         <button
           onClick={() => setMobileOpen(!mobileOpen)}
-          className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--c-border)] bg-[var(--c-surface)] text-[var(--c-text)] shadow-lg backdrop-blur-md transition hover:bg-[var(--c-surface-soft)]"
+          className="flex h-10 w-10 items-center justify-center rounded-[12px] border border-[var(--c-border-strong)] bg-[var(--c-surface)] text-[var(--c-text)] shadow-lg backdrop-blur-md transition hover:border-[var(--c-border-hover)]"
           aria-label="Toggle Navigation"
         >
-          {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+          {mobileOpen ? <X size={18} /> : <Menu size={18} />}
         </button>
       </div>
 
       {/* MOBILE BACKDROP */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm lg:hidden"
           onClick={() => setMobileOpen(false)}
         />
       )}
 
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-40 flex flex-col border-r border-[var(--c-border)] bg-white/95 dark:bg-[#0c0d11]/95 backdrop-blur-3xl transition-all duration-300 ease-in-out ${
+        className={`fixed top-0 bottom-0 left-0 z-40 flex flex-col border-r border-[var(--c-border)] bg-[var(--c-bg)]/95 backdrop-blur-xl transition-all duration-300 ease-in-out ${
           isCollapsed ? 'w-20' : 'w-64'
         } ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
-        {/* DESKTOP COLLAPSE BUTTON (FLOATING ON RIGHT BORDER) */}
+        {/* DESKTOP COLLAPSE BUTTON */}
         <button
           onClick={() => setIsCollapsed(!isCollapsed)}
-          className="hidden lg:flex absolute -right-3.5 top-6 z-50 h-7 w-7 items-center justify-center rounded-full border border-[var(--c-border)] bg-[var(--c-surface)] text-[var(--c-muted)] shadow-[0_0_10px_rgba(0,0,0,0.05)] transition-all hover:border-[var(--c-primary)] hover:bg-[var(--c-primary)]/10 hover:text-[var(--c-primary)] hover:scale-110"
+          className="hidden lg:flex absolute -right-3.5 top-5 z-50 h-7 w-7 items-center justify-center rounded-full border border-[var(--c-border-strong)] bg-[var(--c-surface)] text-[var(--c-muted)] shadow-md transition-all hover:border-[var(--c-primary)] hover:text-[var(--c-accent-text)] hover:scale-105 cursor-pointer"
           aria-label={isCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
         >
           {isCollapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
@@ -126,38 +121,46 @@ export function AppSidebar({
 
         {/* LOGO AREA */}
         <div
-          className={`flex h-[72px] items-center transition-all px-4 mt-2 ${
-            isCollapsed ? 'justify-center' : ''
+          className={`flex h-[72px] items-center border-b border-[var(--c-border)] px-4 transition-all ${
+            isCollapsed ? 'justify-center' : 'px-5'
           }`}
         >
-          <Link href="/" className="flex items-center gap-3 overflow-hidden rounded-2xl px-2 py-2 transition-all hover:bg-[var(--c-surface-soft)]/50 group" aria-label="Habitly home">
-            <div className="flex h-10 w-10 flex-none items-center justify-center rounded-[14px] bg-[#a8fe43]/20 border border-[#a8fe43]/50 dark:bg-[#a8fe43]/10 dark:border-[#a8fe43]/30 p-1.5 shadow-xs dark:shadow-[0_0_15px_rgba(168,254,67,0.18)] group-hover:scale-105 transition-transform duration-300">
+          <Link
+            href="/"
+            className="group inline-flex items-center gap-2.5 overflow-hidden rounded-xl py-1.5 transition-opacity"
+            aria-label="Habitly home"
+          >
+            <div className="relative h-9 w-9 flex-none transition-transform duration-300 group-hover:scale-105">
               <Image
                 src="/habitly-mark.png"
                 alt="Habitly Mark"
-                width={36}
-                height={36}
-                className="h-full w-full object-contain"
+                width={64}
+                height={64}
+                className="app-flame h-full w-full object-contain"
+                data-lit="true"
                 priority
               />
             </div>
             {!isCollapsed && (
-              <div className="relative flex items-center">
-                <Image
-                  src="/habitly-wordmark.png"
-                  alt="Habitly"
-                  width={120}
-                  height={28}
-                  className="h-6 w-auto object-contain brightness-[0.12] dark:brightness-100 transition-all duration-200 group-hover:opacity-90"
-                  priority
-                />
-              </div>
+              <Image
+                src="/habitly-wordmark.png"
+                alt="Habitly"
+                width={126}
+                height={28}
+                className="h-6 w-auto object-contain brightness-[0.12] dark:brightness-100 transition-opacity duration-200 group-hover:opacity-90"
+                priority
+              />
             )}
           </Link>
         </div>
 
         {/* NAVIGATION LINKS */}
-        <nav className="flex-1 space-y-1.5 px-3 py-3 overflow-y-auto">
+        <nav className="no-scrollbar flex-1 space-y-1 overflow-y-auto px-3 py-4">
+          {!isCollapsed && (
+            <p className="app-mono px-3 pb-2 text-[10px] font-medium uppercase tracking-[0.2em] text-[var(--c-faint)]">
+              Workspace
+            </p>
+          )}
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = pathname?.startsWith(item.href);
@@ -166,30 +169,29 @@ export function AppSidebar({
               <Link
                 key={item.id}
                 href={item.href}
-                className={`group relative flex items-center font-semibold transition-all duration-300  ${
+                className={`group relative flex items-center rounded-[14px] border text-[14px] transition-all duration-200 ${
                   isCollapsed
-                    ? 'justify-center h-12 w-12 mx-auto'
-                    : 'gap-3.5 px-4 py-3.5 text-[15px]'
+                    ? 'mx-auto h-11 w-11 justify-center'
+                    : 'gap-3 px-3.5 py-2.5'
                 } ${
                   isActive
-                    ? 'bg-[#a8fe43] text-[#07140c] font-bold shadow-xs dark:bg-[#a8fe43]/15 dark:border-[#a8fe43]/30 dark:text-[#a8fe43] dark:shadow-[0_4px_20px_rgba(168,254,67,0.06)]'
-                    : 'border border-transparent text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-[var(--c-muted)] dark:hover:bg-[var(--c-surface-soft)]/80 dark:hover:text-[var(--c-text)] dark:hover:border-[var(--c-border)]/50'
+                    ? 'border-[#16a34a]/30 bg-gradient-to-r from-[#65c914]/12 via-[#16a34a]/12 to-[#0d9466]/12 font-semibold shadow-xs dark:border-[#3ae484]/35 dark:from-[#b4ff3a]/12 dark:via-[#3ae484]/12 dark:to-[#14b87e]/12'
+                    : 'border-transparent text-[var(--c-muted)] hover:border-[var(--c-border)] hover:bg-[var(--c-surface)] hover:text-[var(--c-text)]'
                 }`}
                 title={isCollapsed ? item.label : undefined}
               >
-                {isActive && (
-                   <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1.5 h-full bg-[#07140c] dark:bg-[#a8fe43] shadow-[0_0_8px_rgba(168,254,67,0.6)]" />
-                )}
-                
                 <Icon
-                  size={20}
-                  className={`flex-none transition-all duration-300 ${
+                  size={18}
+                  strokeWidth={isActive ? 2.25 : 1.9}
+                  className={`flex-none transition-transform duration-200 group-hover:scale-105 ${
                     isActive
-                      ? 'text-[#07140c] dark:text-[#a8fe43] drop-shadow-xs dark:drop-shadow-[0_0_8px_rgba(168,254,67,0.4)] scale-110'
-                      : 'text-slate-500 group-hover:text-slate-900 dark:text-[var(--c-muted)] dark:group-hover:text-[var(--c-text)] group-hover:scale-110'
+                      ? 'text-[var(--c-accent-text)]'
+                      : 'text-[var(--c-muted)] group-hover:text-[var(--c-text)]'
                   }`}
                 />
-                {!isCollapsed && <span className="truncate tracking-wide">{item.label}</span>}
+                {!isCollapsed && (
+                  <span className={`truncate ${isActive ? 'app-gradient-text' : ''}`}>{item.label}</span>
+                )}
               </Link>
             );
           })}
@@ -197,82 +199,100 @@ export function AppSidebar({
 
         {/* SUBSCRIPTION PLAN CARD */}
         {!isCollapsed && (
-          <div className="mx-3 mb-1 rounded-2xl bg-gradient-to-b from-[#a8fe43]/20 to-white border border-[#a8fe43]/40 dark:from-[var(--c-primary)]/15 dark:to-[var(--c-surface)] dark:border-[var(--c-primary)]/30 p-4 text-[var(--c-text)] relative overflow-hidden group shadow-xs dark:shadow-[0_4px_20px_rgba(168,254,67,0.08)]">
-            <div className="absolute -top-3 -right-3 opacity-15 text-[#a8fe43] group-hover:scale-125 transition-transform duration-500">
-               <Zap size={72} className="fill-[#a8fe43]" />
-            </div>
-            
-            <div className="flex justify-between items-start mb-3 relative z-10">
-              <div className="flex items-center gap-2 font-bold text-[13px] text-slate-800 dark:text-[var(--c-text)] tracking-wide">
-                 <Zap size={16} className="text-[#07140c] fill-[#a8fe43] dark:text-[#a8fe43] dark:fill-[#a8fe43] drop-shadow-xs dark:drop-shadow-[0_0_8px_rgba(168,254,67,0.6)]" />
-                 Manage Plan
+          <Link
+            href="/pricing"
+            className="app-cta mx-3 mb-3 block rounded-[20px] p-4 text-[var(--c-text)] transition-all hover:border-[var(--c-border-hover)] group"
+          >
+            <div className="flex items-center justify-between gap-2 mb-2 relative z-10">
+              <div className="flex items-center gap-2 font-semibold text-[13px] text-[var(--c-text)]">
+                <Zap
+                  size={15}
+                  className="text-[var(--c-accent-text)] fill-[var(--c-accent-text)]"
+                />
+                <span className="app-display">Your Plan</span>
               </div>
-              <span className="bg-[#a8fe43] border border-[#a8fe43] text-[#07140c] font-bold px-2.5 py-1 rounded-full shadow-xs uppercase text-[10px]">
-                {(session?.user as any)?.plan || 'STARTER'}
+              <span className="app-mono rounded-full border border-[#3ae484]/35 bg-[#3ae484]/12 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
+                <span className="app-gradient-text">{userPlan}</span>
               </span>
             </div>
-            
-            <p className="text-[11px] text-slate-500 dark:text-[var(--c-muted)] leading-relaxed relative z-10">
-              You are currently on the <strong className="text-slate-800 dark:text-[var(--c-text)] font-semibold capitalize">{((session?.user as any)?.plan || 'STARTER').toLowerCase()}</strong> plan.
+
+            <p className="text-[12px] text-[var(--c-muted)] leading-relaxed relative z-10">
+              Active on <strong className="text-[var(--c-text)] font-medium capitalize">{userPlan.toLowerCase()}</strong>.{' '}
+              {userPlan === 'STARTER' ? (
+                <span className="app-gradient-text font-medium group-hover:underline">
+                  Upgrade &rarr;
+                </span>
+              ) : (
+                <span>All perks active.</span>
+              )}
             </p>
-          </div>
+          </Link>
         )}
 
         {/* BOTTOM USER PROFILE */}
         <div
-          className={`px-3 py-4 transition-all border-t border-[var(--c-border)]/50 bg-gradient-to-t from-[var(--c-surface)]/40 to-transparent ${isCollapsed ? 'flex flex-col items-center gap-3' : ''}`}
+          className={`border-t border-[var(--c-border)] p-3 ${
+            isCollapsed ? 'flex flex-col items-center gap-2.5' : ''
+          }`}
         >
           {isCollapsed ? (
             <>
-              <div
-                className="flex h-11 w-11 items-center justify-center rounded-[14px] bg-[var(--c-surface-soft)] border border-[var(--c-border)] text-[var(--c-primary)] shadow-sm hover:border-[var(--c-primary)]/40 transition-colors"
-                title="Explorer (Habitly Plan)"
+              <Link
+                href="/profile"
+                className="flex h-10 w-10 items-center justify-center rounded-[12px] border border-[var(--c-border)] bg-[var(--c-surface)] text-[var(--c-accent-text)] transition-colors hover:border-[var(--c-border-hover)]"
+                title={session?.user?.name || 'Profile'}
               >
-                <User size={20} />
-              </div>
+                <User size={18} />
+              </Link>
               <button
                 onClick={handleSignOut}
-                className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--c-muted)] hover:bg-[#EF4444]/10 hover:text-[#EF4444] hover:border hover:border-[#EF4444]/20 transition-all cursor-pointer"
+                className="flex h-10 w-10 items-center justify-center rounded-[12px] border border-transparent text-[var(--c-muted)] hover:border-red-500/25 hover:bg-red-500/10 hover:text-red-400 transition-all cursor-pointer"
                 title="Sign Out"
               >
-                <LogOut size={18} />
+                <LogOut size={17} />
               </button>
             </>
           ) : (
-            <div className="flex items-center justify-between rounded-[16px] bg-[var(--c-surface-soft)] p-3 border border-[var(--c-border)] hover:border-[var(--c-primary)]/30 transition-colors shadow-sm group">
-              <div className="flex items-center gap-3 overflow-hidden">
-                <div className="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-[var(--c-bg)] border border-[var(--c-border)] text-[var(--c-primary)] shadow-[0_0_10px_rgba(34,197,94,0.05)] group-hover:shadow-[0_0_15px_rgba(34,197,94,0.15)] transition-shadow">
-                  <User size={20} />
+            <div className="app-inset flex items-center justify-between p-2.5 transition-colors hover:border-[var(--c-border-strong)]">
+              <Link href="/profile" className="flex items-center gap-2.5 overflow-hidden min-w-0 flex-1">
+                <div className="flex h-9 w-9 flex-none items-center justify-center rounded-[11px] border border-[var(--c-border-strong)] bg-[var(--c-surface)] text-[var(--c-accent-text)]">
+                  <User size={17} />
                 </div>
-                <div className="truncate">
+                <div className="min-w-0 truncate">
                   <div className="flex items-center gap-1.5">
-                    <p className="text-[14px] font-bold text-[var(--c-text)] truncate">
+                    <p className="text-[13px] font-semibold text-[var(--c-text)] truncate">
                       {session?.user?.name || 'Explorer'}
                     </p>
                     {(session?.user as any)?.emailVerified ? (
                       <span title="Verified" className="inline-flex items-center">
-                        <BadgeCheck size={14} className="text-blue-500 flex-none" />
+                        <BadgeCheck size={14} className="text-[var(--c-emerald)] flex-none" />
                       </span>
                     ) : null}
                   </div>
-                  {!(session?.user as any)?.emailVerified && (
-                    <button 
-                      onClick={handleVerify} 
+                  {!(session?.user as any)?.emailVerified ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleVerify();
+                      }}
                       disabled={isVerifying}
-                      className="text-[11px] font-semibold text-orange-500 hover:text-orange-600 truncate tracking-wider uppercase mt-0.5 underline transition-colors block cursor-pointer"
+                      className="text-[11px] font-medium text-amber-400 hover:text-amber-300 truncate transition-colors block cursor-pointer"
                     >
-                      {isVerifying ? 'Verifying...' : 'Verify Email'}
+                      {isVerifying ? 'Sending...' : 'Verify email'}
                     </button>
+                  ) : (
+                    <p className="text-[11px] text-[var(--c-faint)] truncate">View profile</p>
                   )}
                 </div>
-              </div>
+              </Link>
 
               <button
                 onClick={handleSignOut}
-                className="p-2 text-[var(--c-muted)] hover:text-[#EF4444] transition-all rounded-xl hover:bg-[#EF4444]/10 cursor-pointer"
+                className="p-2 text-[var(--c-muted)] hover:text-red-400 transition-all rounded-[10px] hover:bg-red-500/10 cursor-pointer flex-none"
                 title="Sign Out"
               >
-                <LogOut size={18} />
+                <LogOut size={16} />
               </button>
             </div>
           )}

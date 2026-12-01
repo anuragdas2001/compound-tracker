@@ -129,7 +129,8 @@
 }
 
 .hb-btn-primary {
-  background: var(--hb-lime);
+  background-image: var(--hb-flame);
+  background-color: var(--hb-emerald);
   color: #07140c;
 }
 .hb-btn-primary:hover {

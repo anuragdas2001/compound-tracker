@@ -17,6 +17,7 @@ for (const envPath of envCandidates) {
   }
 }
 
+import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import express, { Express } from 'express';
@@ -34,6 +35,12 @@ async function bootstrapServer(): Promise<Express> {
       new ExpressAdapter(expressApp),
     );
     app.setGlobalPrefix('api');
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        transform: true,
+      }),
+    );
     app.useGlobalFilters(new AllExceptionsFilter());
     app.enableCors({
       origin: process.env.FRONTEND_URL || true,
@@ -75,6 +82,12 @@ if (!process.env.VERCEL && process.env.NODE_ENV !== 'production') {
   async function localBootstrap() {
     const app = await NestFactory.create(AppModule);
     app.setGlobalPrefix('api');
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        transform: true,
+      }),
+    );
     app.useGlobalFilters(new AllExceptionsFilter());
     app.enableCors({
       origin: process.env.FRONTEND_URL || true,

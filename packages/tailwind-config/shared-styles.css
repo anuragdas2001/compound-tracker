@@ -24,7 +24,8 @@
 @layer components {
   .grid-background {
     position: fixed;
-    inset: 0;
+    inset: 0 0 auto 0;
+    height: 760px;
     pointer-events: none;
     opacity: 1;
 
@@ -40,21 +41,21 @@
         transparent 1px
       );
 
-    background-size: 40px 40px;
+    background-size: 88px 88px;
+    background-position: center top;
+    -webkit-mask-image: radial-gradient(ellipse 75% 80% at 50% 0%, #000 30%, transparent 75%);
+    mask-image: radial-gradient(ellipse 75% 80% at 50% 0%, #000 30%, transparent 75%);
   }
 
   .hero-glow {
     position: fixed;
-    top: -150px;
-    left: 50%;
-    transform: translateX(-50%);
+    top: -40px;
+    right: -6%;
 
-    width: 1400px;
-    height: 700px;
+    width: 760px;
+    height: 760px;
 
     background: var(--c-glow, radial-gradient(circle at center, rgba(58, 228, 132, 0.16) 0%, rgba(168, 254, 67, 0.05) 38%, transparent 68%));
-
-    filter: blur(180px);
 
     pointer-events: none;
   }

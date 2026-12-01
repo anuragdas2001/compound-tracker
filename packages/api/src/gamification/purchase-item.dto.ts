@@ -1,15 +1,16 @@
-import { IsNotEmpty, IsNumber, IsString } from "class-validator";
+import { IsNotEmpty, IsNumber, IsOptional, IsString, Min } from "class-validator";
 
 export class PurchaseItemDto {
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  userId!: string;
+  userId?: string;
 
   @IsNotEmpty()
   @IsString()
   itemType!: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsNumber()
-  cost!: number;
+  @Min(0)
+  cost?: number;
 }

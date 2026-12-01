@@ -12,6 +12,8 @@ export interface Habit {
   title: string;
   description?: string;
   color?: string;
+  icon?: string;
+  category?: string;
   mode?: string;
   days?: number[];
   perWeek?: number;
@@ -47,6 +49,8 @@ export const habitService = {
     title: string;
     description?: string;
     color?: string;
+    icon?: string;
+    category?: string;
     userId?: string;
     mode?: string;
     days?: number[];
@@ -76,6 +80,8 @@ export const habitService = {
       title?: string;
       description?: string;
       color?: string;
+      icon?: string;
+      category?: string;
       mode?: string;
       days?: number[];
       perWeek?: number;

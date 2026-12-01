@@ -7,13 +7,17 @@ import {
   Param,
   Body,
   Query,
+  UseGuards,
   BadRequestException,
 } from "@nestjs/common";
 
 import { HabitsService } from "./habits.service";
-
 import { CreateHabitDto, UpdateHabitDto, CompleteHabitDto, UpdateHabitProgressDto } from "@repo/api";
+import { SessionAuthGuard } from "../auth/guards/session-auth.guard";
+import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { RateLimitGuard } from "../common/rate-limit.guard";
 
+@UseGuards(SessionAuthGuard, RateLimitGuard)
 @Controller("habits")
 export class HabitsController {
   constructor(
@@ -22,122 +26,108 @@ export class HabitsController {
 
   @Post()
   create(
+    @CurrentUser("id") userId: string,
     @Body() dto: CreateHabitDto,
   ) {
-    const userId = dto.userId;
-    if (!userId) {
-      throw new BadRequestException("Missing userId in payload");
-    }
-
-    return this.habitsService.create(
-      userId,
-      dto,
-    );
+    return this.habitsService.create(userId, dto);
   }
 
   @Get("notes")
   getNote(
-    @Query("userId") userId: string,
+    @CurrentUser("id") userId: string,
     @Query("dateKey") dateKey: string,
   ) {
-    if (!userId || !dateKey) {
-      throw new BadRequestException("userId and dateKey are required");
+    if (!dateKey) {
+      throw new BadRequestException("dateKey is required");
     }
     return this.habitsService.getDailyNote(userId, dateKey);
   }
 
   @Post("notes")
   saveNote(
-    @Body() dto: { userId: string; dateKey: string; content: string },
+    @CurrentUser("id") userId: string,
+    @Body() dto: { dateKey: string; content: string },
   ) {
-    if (!dto.userId || !dto.dateKey) {
-      throw new BadRequestException("userId and dateKey are required");
+    if (!dto?.dateKey) {
+      throw new BadRequestException("dateKey is required");
     }
-    return this.habitsService.saveDailyNote(dto.userId, dto.dateKey, dto.content || "");
+    return this.habitsService.saveDailyNote(userId, dto.dateKey, dto.content || "");
   }
 
   @Get()
   findAll(
-    @Query("userId") userId?: string,
+    @CurrentUser("id") userId: string,
     @Query("archived") archived?: string,
   ) {
     const isArchived = archived === "true";
-    return this.habitsService.findAll(
-      userId || "68595c0f4d4d3dbd7b2b7f5a",
-      isArchived,
-    );
+    return this.habitsService.findAll(userId, isArchived);
   }
 
   @Get(":id")
   findOne(
     @Param("id") id: string,
+    @CurrentUser("id") userId: string,
   ) {
-    return this.habitsService.findOne(id);
+    return this.habitsService.findOne(id, userId);
   }
 
   @Patch(":id")
   update(
     @Param("id") id: string,
     @Body() dto: UpdateHabitDto,
+    @CurrentUser("id") userId: string,
   ) {
-    return this.habitsService.update(
-      id,
-      dto,
-    );
+    return this.habitsService.update(id, dto, userId);
   }
 
   @Patch(":id/complete")
   complete(
     @Param("id") id: string,
     @Body() dto: CompleteHabitDto,
+    @CurrentUser("id") userId: string,
   ) {
-    return this.habitsService.completeHabit(
-      id,
-      dto.completedAt,
-    );
+    return this.habitsService.completeHabit(id, dto?.completedAt, userId);
   }
 
   @Patch(":id/toggle")
   toggle(
     @Param("id") id: string,
     @Body() dto: { completedAt?: string },
+    @CurrentUser("id") userId: string,
   ) {
-    return this.habitsService.toggleHabit(
-      id,
-      dto?.completedAt,
-    );
+    return this.habitsService.toggleHabit(id, dto?.completedAt, userId);
   }
 
   @Patch(":id/progress")
   updateProgress(
     @Param("id") id: string,
     @Body() dto: UpdateHabitProgressDto,
+    @CurrentUser("id") userId: string,
   ) {
-    return this.habitsService.updateProgress(
-      id,
-      dto.value,
-      dto.completedAt,
-    );
+    return this.habitsService.updateProgress(id, dto.value, dto?.completedAt, userId);
   }
 
   @Patch(":id/archive")
   archive(
     @Param("id") id: string,
+    @CurrentUser("id") userId: string,
   ) {
-    return this.habitsService.archive(id);
+    return this.habitsService.archive(id, userId);
   }
 
   @Patch(":id/unarchive")
   unarchive(
     @Param("id") id: string,
+    @CurrentUser("id") userId: string,
   ) {
-    return this.habitsService.unarchive(id);
+    return this.habitsService.unarchive(id, userId);
   }
 
   @Delete(":id")
   remove(
     @Param("id") id: string,
+    @CurrentUser("id") userId: string,
   ) {
-    return this.habitsService.remove(id);
+    return this.habitsService.remove(id, userId);
   }
 }

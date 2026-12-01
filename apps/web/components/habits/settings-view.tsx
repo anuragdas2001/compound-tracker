@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
 import { useSession, signOut } from "next-auth/react";
 import Link from "next/link";
 import { Bell, Download, LogOut, Target, Trash2, User } from "lucide-react";
 import { toast } from "react-hot-toast";
+import { useUserSettings, useUpdateSettings } from "@repo/query/users/useUserMutations";
 
 import { C, fontDisplay } from "./constants";
 import type { Habit } from "./types";
@@ -16,8 +16,27 @@ type SettingsViewProps = {
 
 export function SettingsView({ habits, deleteHabit }: SettingsViewProps) {
   const { data: session } = useSession();
+  const userId = (session?.user as any)?.id;
   const userName = session?.user?.name || "Habit Explorer";
   const userEmail = session?.user?.email || "explorer@compound.app";
+
+  const { data: dbSettings } = useUserSettings(userId);
+  const updateSettingsMutation = useUpdateSettings();
+
+  const emailStreakReminder = dbSettings?.emailStreakReminder ?? true;
+  const emailWeeklyDigest = dbSettings?.emailWeeklyDigest ?? true;
+
+  const handleToggle = (field: "emailStreakReminder" | "emailWeeklyDigest") => {
+    if (!userId) return;
+    const current = dbSettings ? dbSettings[field] : true;
+    updateSettingsMutation.mutate(
+      { userId, data: { [field]: !current } },
+      {
+        onSuccess: () => toast.success("Notification preference saved!"),
+        onError: () => toast.error("Failed to save setting."),
+      }
+    );
+  };
 
   const handleSignOut = async () => {
     try {
@@ -40,10 +59,11 @@ export function SettingsView({ habits, deleteHabit }: SettingsViewProps) {
   };
 
   const handleExportCSV = () => {
-    const headers = ["ID", "Title", "Schedule Mode", "Days", "Total Logs", "Created At"];
+    const headers = ["ID", "Title", "Category", "Schedule Mode", "Days", "Total Logs", "Created At"];
     const rows = habits.map((h) => [
       h.id,
       `"${h.name.replace(/"/g, '""')}"`,
+      h.category || "General",
       h.mode || "daily",
       h.days ? `"${h.days.join(";")}"` : "all",
       h.logs?.length || 0,
@@ -83,10 +103,22 @@ export function SettingsView({ habits, deleteHabit }: SettingsViewProps) {
         <div className="space-y-6 rounded-2xl border p-6" style={{ borderColor: C.border, backgroundColor: C.surface }}>
           <div className="mb-4 flex items-center gap-3 border-b pb-4" style={{ borderColor: C.border }}>
             <Bell className="h-5 w-5" style={{ color: C.primary }} />
-            <h3 className="font-semibold" style={{ color: C.text }}>Notifications</h3>
+            <h3 className="font-semibold" style={{ color: C.text }}>Notifications (Persisted)</h3>
           </div>
-          <ToggleRow label="Daily Summary" desc="Get a morning brief of your tasks." defaultOn={true} />
-          <ToggleRow label="Streak Alerts" desc="Reminders before you lose a streak." defaultOn={true} />
+          <PersistedToggleRow
+            label="Streak Alerts"
+            desc="Email reminders before you lose a streak."
+            on={emailStreakReminder}
+            disabled={updateSettingsMutation.isPending}
+            onToggle={() => handleToggle("emailStreakReminder")}
+          />
+          <PersistedToggleRow
+            label="Weekly Digest"
+            desc="Get a Monday brief of your weekly momentum."
+            on={emailWeeklyDigest}
+            disabled={updateSettingsMutation.isPending}
+            onToggle={() => handleToggle("emailWeeklyDigest")}
+          />
         </div>
 
         <div className="space-y-6 rounded-2xl border p-6" style={{ borderColor: C.border, backgroundColor: C.surface }}>
@@ -161,17 +193,19 @@ export function SettingsView({ habits, deleteHabit }: SettingsViewProps) {
   );
 }
 
-function ToggleRow({
+function PersistedToggleRow({
   label,
   desc,
-  defaultOn,
+  on,
+  disabled,
+  onToggle,
 }: {
   label: string;
   desc: string;
-  defaultOn: boolean;
+  on: boolean;
+  disabled?: boolean;
+  onToggle: () => void;
 }) {
-  const [on, setOn] = useState(defaultOn);
-
   return (
     <div className="flex items-center justify-between">
       <div>
@@ -182,8 +216,9 @@ function ToggleRow({
         type="button"
         role="switch"
         aria-checked={on}
-        onClick={() => setOn(!on)}
-        className="relative h-6 w-11 rounded-full transition-colors"
+        disabled={disabled}
+        onClick={onToggle}
+        className="relative h-6 w-11 rounded-full transition-colors disabled:opacity-50"
         style={{
           backgroundColor: on ? C.primary : C.surfaceSoft,
         }}

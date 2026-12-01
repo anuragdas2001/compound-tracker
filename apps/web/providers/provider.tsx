@@ -2,9 +2,29 @@
 
 import { RecoilRoot } from "recoil";
 import { GamificationProvider } from "../store/gamification";
-import { QueryProvider } from "@repo/query/providers/query-provider";
-import { SessionProvider } from "next-auth/react";
+import { QueryProvider, setApiAuthToken, setApiTokenResolver } from "@repo/query/providers/query-provider";
+import { SessionProvider, useSession, getSession } from "next-auth/react";
 import { useEffect, useState } from "react";
+
+function AuthTokenSync() {
+  const { data: session } = useSession();
+
+  // Keep synchronous assignment so immediate child queries have the bearer token on first render
+  setApiAuthToken(session?.apiToken || null);
+
+  useEffect(() => {
+    setApiTokenResolver(async () => {
+      const s = await getSession();
+      return s?.apiToken || null;
+    });
+  }, []);
+
+  useEffect(() => {
+    setApiAuthToken(session?.apiToken || null);
+  }, [session?.apiToken]);
+
+  return null;
+}
 
 export function Providers({
   children,
@@ -20,6 +40,7 @@ export function Providers({
   if (!isMounted) {
     return (
       <SessionProvider>
+        <AuthTokenSync />
         <QueryProvider>{children}</QueryProvider>
       </SessionProvider>
     );
@@ -27,6 +48,7 @@ export function Providers({
 
   return (
     <SessionProvider>
+      <AuthTokenSync />
       <RecoilRoot>
         <QueryProvider>
           <GamificationProvider>{children}</GamificationProvider>

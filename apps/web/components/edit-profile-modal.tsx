@@ -4,9 +4,9 @@ import { useState } from "react";
 import { useSession } from "next-auth/react";
 import { useUpdateProfile } from "@repo/query/users/useUserMutations";
 import { toast } from "react-hot-toast";
-import { X, User, Lock, Image as ImageIcon, Save, KeyRound } from "lucide-react";
+import { X, User, Image as ImageIcon, Save, KeyRound } from "lucide-react";
 
-const fontDisplay = { fontFamily: "'Fraunces', ui-serif, Georgia, serif" };
+const fontDisplay = { fontFamily: "var(--font-display), ui-sans-serif, system-ui, sans-serif" };
 
 interface EditProfileModalProps {
   isOpen: boolean;
@@ -74,11 +74,8 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm animate-in fade-in duration-200">
-      <div
-        className="relative flex flex-col w-full max-w-md rounded-3xl border border-[var(--c-border)] bg-[var(--c-surface)] p-6 shadow-2xl overflow-hidden"
-        style={{ backgroundColor: "var(--c-surface)" }}
-      >
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-4 backdrop-blur-md animate-in fade-in duration-200">
+      <div className="app-spotlight relative flex flex-col w-full max-w-md rounded-[28px] p-6 overflow-hidden">
         <div className="flex items-center justify-between pb-4 border-b border-[var(--c-border)]/50">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--c-primary)]/15 text-[var(--c-primary)] border border-[var(--c-primary)]/30">
@@ -137,10 +134,10 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
             <button
               type="button"
               onClick={() => setChangePasswordOpen(!changePasswordOpen)}
-              className="flex items-center gap-2 text-xs font-semibold text-[var(--c-primary)] hover:underline"
+              className="flex items-center gap-2 text-xs font-semibold text-[var(--c-accent-text)] hover:underline cursor-pointer"
             >
               <KeyRound size={14} />
-              {changePasswordOpen ? "Cancel password change" : "Change account password"}
+              <span className="app-gradient-text">{changePasswordOpen ? "Cancel password change" : "Change account password"}</span>
             </button>
 
             {changePasswordOpen && (
@@ -198,7 +195,7 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
             <button
               type="submit"
               disabled={updateProfileMutation.isPending}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#a8fe43] text-[#07140c] font-bold text-xs shadow-md hover:brightness-110 active:scale-95 transition-all disabled:opacity-50"
+              className="app-btn app-btn-primary flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs shadow-md disabled:opacity-50"
             >
               <Save size={14} />
               {updateProfileMutation.isPending ? "Saving..." : "Save Changes"}

@@ -1,4 +1,4 @@
-import { IsBoolean, IsNumber, IsOptional, IsString } from "class-validator";
+import { IsBoolean, IsNumber, IsObject, IsOptional, IsString } from "class-validator";
 
 export class UpdateSettingsDto {
   @IsOptional()
@@ -20,5 +20,17 @@ export class UpdateSettingsDto {
   @IsOptional()
   @IsNumber()
   dayCutoffHour?: number;
+
+  @IsOptional()
+  @IsString()
+  activeTheme?: string;
+
+  @IsOptional()
+  @IsString()
+  streakStyle?: string;
+
+  @IsOptional()
+  @IsObject()
+  dashboardPrefs?: Record<string, boolean>;
 }
 

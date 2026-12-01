@@ -30,7 +30,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Verify signature (auto-passes for simulated mock orders)
     const isValid = verifyPaymentSignature({ orderId, paymentId, signature });
 
     if (!isValid) {
@@ -40,7 +39,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Fetch the payment record
     const payment = await prisma.payment.findUnique({
       where: { razorpayOrderId: orderId },
       include: { user: true },
@@ -53,9 +51,22 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Upgrade the user plan and mark payment as captured
     const upgradedPlan = payment.plan;
     const bonusSparks = upgradedPlan === "ELITE" ? 2000 : 500;
+
+    if (payment.status === "captured") {
+      return NextResponse.json({
+        success: true,
+        plan: upgradedPlan,
+        message: `Already upgraded to ${upgradedPlan}!`,
+        bonusSparks: 0,
+      });
+    }
+
+    const ledgerKey = `upgrade_${payment.id}`;
+    const existingLedger = await prisma.gamificationLedger.findFirst({
+      where: { userId: payment.userId, sourceId: ledgerKey },
+    });
 
     await prisma.$transaction([
       prisma.payment.update({
@@ -72,33 +83,45 @@ export async function POST(req: NextRequest) {
           plan: upgradedPlan,
         },
       }),
-      // Bonus sparks for upgrading
-      prisma.userGamification.upsert({
-        where: { userId: payment.userId },
-        create: {
-          userId: payment.userId,
-          totalXp: 100,
-          level: 1,
-          sparksBalance: 150 + bonusSparks,
-        },
-        update: {
-          sparksBalance: {
-            increment: bonusSparks,
-          },
-        },
-      }),
-      // Add in-app notification
-      prisma.notification.create({
-        data: {
-          userId: payment.userId,
-          type: "PLAN_UPGRADE",
-          title: `Welcome to ${upgradedPlan}! ⚡`,
-          body: `Your account is now upgraded to ${upgradedPlan}. +${bonusSparks} bonus Sparks have been deposited into your vault!`,
-        },
-      }),
+      ...(existingLedger
+        ? []
+        : [
+            prisma.userGamification.upsert({
+              where: { userId: payment.userId },
+              create: {
+                userId: payment.userId,
+                totalXp: 100,
+                level: 1,
+                sparksBalance: 150 + bonusSparks,
+              },
+              update: {
+                sparksBalance: {
+                  increment: bonusSparks,
+                },
+              },
+            }),
+            prisma.gamificationLedger.create({
+              data: {
+                userId: payment.userId,
+                type: "EARN",
+                amount: bonusSparks,
+                sourceType: "PLAN_UPGRADE_BONUS",
+                sourceId: ledgerKey,
+                metadata: { plan: upgradedPlan, orderId, paymentId },
+              },
+            }),
+            prisma.notification.create({
+              data: {
+                userId: payment.userId,
+                type: "PLAN_UPGRADE",
+                title: `Welcome to ${upgradedPlan}! ⚡`,
+                body: `Your account is now upgraded to ${upgradedPlan}. +${bonusSparks} bonus Sparks have been deposited into your vault!`,
+                deduplicationKey: ledgerKey,
+              },
+            }),
+          ]),
     ]);
 
-    // Send Payment Confirmation & Receipt Email via Resend
     if (payment.user?.email) {
       const baseUrl = process.env.NEXTAUTH_URL || "http://localhost:3001";
       try {
@@ -106,7 +129,7 @@ export async function POST(req: NextRequest) {
           email: payment.user.email,
           name: payment.user.name,
           plan: upgradedPlan,
-          amount: Math.round(payment.amount / 100), // convert paise to rupees
+          amount: Math.round(payment.amount / 100),
           orderId: payment.razorpayOrderId,
           paymentId: paymentId || payment.razorpayPaymentId || undefined,
           bonusSparks,
@@ -129,4 +152,3 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
-

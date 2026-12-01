@@ -1,9 +1,9 @@
 import { IsNotEmpty, IsOptional, IsString } from "class-validator";
 
 export class UseShieldDto {
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  userId!: string;
+  userId?: string;
 
   @IsOptional()
   @IsString()

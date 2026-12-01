@@ -7,16 +7,20 @@ import { useHabits } from '@repo/query/habits/useHabits';
 import { useLeaderboard } from '@repo/query/gamification/useLeaderboard';
 import { habitStreak } from '../../components/habits/utils';
 import { useShieldUsages } from '@repo/query/gamification/useGamificationMutations';
+import {
+  useUserFriends,
+  useRespondFriendRequest,
+  useRemoveFriend,
+} from '@repo/query/users/useUserMutations';
 import Link from 'next/link';
 
-import { 
-  User, 
-  MapPin, 
-  CalendarDays, 
-  Edit3, 
-  Zap, 
-  Flame, 
-  Target, 
+import {
+  MapPin,
+  CalendarDays,
+  Edit3,
+  Zap,
+  Flame,
+  Target,
   Trophy,
   Activity,
   CheckCircle2,
@@ -27,13 +31,14 @@ import {
   TrendingUp,
   Shield,
   LogOut,
-  Share2
+  Share2,
+  Users,
+  UserCheck,
+  UserX,
+  Trash2,
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import EditProfileModal from '../../components/edit-profile-modal';
-
-const fontDisplay = { fontFamily: "'Fraunces', ui-serif, Georgia, serif" };
-const fontMono = { fontFamily: "'JetBrains Mono', ui-monospace, monospace" };
 
 function Crown(props: any) {
   return (
@@ -44,8 +49,11 @@ function Crown(props: any) {
 }
 
 export default function ProfilePage() {
-  const { data: session, update } = useSession();
+  const { data: session } = useSession();
   const userId = (session?.user as any)?.id;
+  const userPlan = (session?.user as any)?.plan || 'STARTER';
+  const dayCutoffHour = (session?.user as any)?.dayCutoffHour ?? 0;
+
   const [isVerifying, setIsVerifying] = useState(false);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
 
@@ -53,6 +61,9 @@ export default function ProfilePage() {
   const { data: habits = [] } = useHabits(userId);
   const { data: shieldUsages = [] } = useShieldUsages(userId);
   const { data: leaderboardData } = useLeaderboard(userId);
+  const { data: friendsData } = useUserFriends(userId);
+  const respondFriendMutation = useRespondFriendRequest();
+  const removeFriendMutation = useRemoveFriend();
 
   const handleVerify = async () => {
     setIsVerifying(true);
@@ -82,6 +93,7 @@ export default function ProfilePage() {
 
   const name = session?.user?.name || session?.user?.email?.split('@')[0] || 'Habit Explorer';
   const email = session?.user?.email || 'explorer@compound.app';
+  const shareHandle = session?.user?.email?.split('@')[0] || userId || 'me';
   const initials = name
     .split(' ')
     .filter(Boolean)
@@ -100,7 +112,6 @@ export default function ProfilePage() {
   const xpInCurrentLevel = Math.max(0, totalXp - currentLevelFloorXp);
   const levelProgress = Math.min(100, Math.round((xpInCurrentLevel / xpNeeded) * 100));
 
-  // Compute habit statistics
   const totalLogsCount = useMemo(() => {
     return habits.reduce((acc: number, h: any) => acc + (h.logs?.length || 0), 0);
   }, [habits]);
@@ -108,33 +119,40 @@ export default function ProfilePage() {
   const maxStreak = useMemo(() => {
     let best = 0;
     for (const h of habits) {
-      const s = habitStreak(h.logs || [], shieldUsages, h.id);
+      const s = habitStreak(h.logs || [], shieldUsages, h.id, dayCutoffHour, h);
       if (s > best) best = s;
     }
     return best;
-  }, [habits, shieldUsages]);
+  }, [habits, shieldUsages, dayCutoffHour]);
 
-  // Real user rank from leaderboard
   const userRank = useMemo(() => {
     const entry = leaderboardData?.global?.find((e: any) => e.isUser || e.id === userId);
-    return entry ? `#${entry.rank}` : '#1';
+    return entry ? `#${entry.rank}` : '—';
   }, [leaderboardData, userId]);
 
-  // Real 28-day heatmap from habit logs
-  const { heatmapData, activeDaysCount } = useMemo(() => {
+  // Real 28-day heatmap + dynamic month-over-month percentage delta
+  const { heatmapData, activeDaysCount, monthlyDeltaLabel } = useMemo(() => {
     const daysMap = new Map<string, number>();
+    const now = new Date();
+    const twentyEightDaysAgo = new Date(now.getTime() - 28 * 86400_000);
+    const fiftySixDaysAgo = new Date(now.getTime() - 56 * 86400_000);
+    let last28Count = 0;
+    let prev28Count = 0;
+
     for (const h of habits) {
       for (const log of h.logs || []) {
-        const dateKey = new Date(log.completedAt).toISOString().split('T')[0];
+        const dt = new Date(log.completedAt);
+        const dateKey = dt.toISOString().split('T')[0];
         if (dateKey) {
           daysMap.set(dateKey, (daysMap.get(dateKey) || 0) + 1);
         }
+        if (dt >= twentyEightDaysAgo) last28Count++;
+        else if (dt >= fiftySixDaysAgo) prev28Count++;
       }
     }
 
     const data = [];
     let activeDays = 0;
-    const now = new Date();
 
     for (let i = 27; i >= 0; i--) {
       const d = new Date(now);
@@ -152,10 +170,17 @@ export default function ProfilePage() {
       data.push({ id: 27 - i, date: key, intensity, count });
     }
 
-    return { heatmapData: data, activeDaysCount: activeDays };
+    let deltaLabel = `${last28Count} check-ins (28d)`;
+    if (prev28Count > 0) {
+      const pctChange = Math.round(((last28Count - prev28Count) / prev28Count) * 100);
+      deltaLabel = `${pctChange >= 0 ? '+' : ''}${pctChange}% vs prior 28d`;
+    } else if (last28Count > 0) {
+      deltaLabel = `+${last28Count} new this month`;
+    }
+
+    return { heatmapData: data, activeDaysCount: activeDays, monthlyDeltaLabel: deltaLabel };
   }, [habits]);
 
-  // Real recent activity timeline from habit logs and shields
   const recentActivity = useMemo(() => {
     const list: Array<{ text: string; time: string; type: string; date: Date }> = [];
 
@@ -184,7 +209,7 @@ export default function ProfilePage() {
     for (const s of shieldUsages) {
       const shieldDate = new Date(s.createdAt);
       list.push({
-        text: 'Streak Shield successfully activated',
+        text: 'Streak defense successfully activated',
         time: 'Protected day',
         type: 'shield',
         date: shieldDate,
@@ -195,9 +220,8 @@ export default function ProfilePage() {
     return list.slice(0, 6);
   }, [habits, shieldUsages]);
 
-  // Real unlocked badges based on actual accomplishments
   const badges = useMemo(() => {
-    const list = [
+    return [
       {
         title: 'Bronze Pioneer',
         desc: 'Completed first habit',
@@ -231,7 +255,6 @@ export default function ProfilePage() {
         date: (summary?.shields ?? 0) > 0 || shieldUsages.length > 0 ? 'Unlocked' : 'Locked',
       },
     ];
-    return list;
   }, [totalLogsCount, maxStreak, summary, shieldUsages]);
 
   const userStats = [
@@ -244,93 +267,90 @@ export default function ProfilePage() {
   const userTitles = [
     level >= 10 ? 'Master' : level >= 5 ? 'Disciplined' : 'Explorer',
     maxStreak >= 7 ? 'Consistent' : 'Beginner',
-    'Habit Builder'
+    userPlan === 'ELITE' ? '👑 Elite Founder' : userPlan === 'PRO' ? 'Pro Builder' : 'Habit Builder',
   ];
 
   const getHeatmapColor = (intensity: number) => {
     switch (intensity) {
-      case 4: return 'bg-[var(--c-primary)] shadow-[0_0_8px_rgba(34,197,94,0.6)]';
-      case 3: return 'bg-[var(--c-primary)]/80';
-      case 2: return 'bg-[var(--c-primary)]/50';
-      case 1: return 'bg-[var(--c-primary)]/20';
-      default: return 'bg-[var(--c-surface-soft)] border border-[var(--c-border)]/50';
+      case 4: return 'bg-[var(--c-heat-4)] shadow-[0_0_8px_rgba(168,254,67,0.3)]';
+      case 3: return 'bg-[var(--c-heat-3)]';
+      case 2: return 'bg-[var(--c-heat-2)]';
+      case 1: return 'bg-[var(--c-heat-1)]';
+      default: return 'bg-[var(--c-heat-0)] border border-[var(--c-border)]';
     }
   };
 
+  const acceptedFriends = friendsData?.accepted || [];
+  const incomingRequests = friendsData?.incomingRequests || [];
+  const followingList = friendsData?.following || [];
+
   return (
-    <main
-      className="min-h-screen text-[var(--c-text)] pb-24"
-      style={{
-        backgroundColor: 'var(--c-bg)',
-        backgroundImage:
-          'linear-gradient(var(--c-grid) 1px, transparent 1px), linear-gradient(90deg, var(--c-grid) 1px, transparent 1px)',
-        backgroundSize: '40px 40px',
-      }}
-    >
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,400..600&family=JetBrains+Mono:wght@400;500&display=swap"
-      />
-      <div className="mx-auto max-w-7xl space-y-6 px-6 pt-12 pb-10 lg:py-12">
-        
+    <main className="min-h-screen text-[var(--c-text)] pb-24">
+      <div className="mx-auto max-w-7xl space-y-6 px-6 pt-10 pb-10 lg:py-10">
         {/* HERO SECTION */}
-        <div className="relative rounded-[32px] border border-[var(--c-border)]/60 bg-[var(--c-surface)] overflow-hidden shadow-2xl">
-          {/* Animated Ambient Background */}
+        <div className="app-spotlight relative overflow-hidden">
           <div className="absolute inset-0 overflow-hidden pointer-events-none">
-            <div className="absolute -left-32 -top-32 h-96 w-96 rounded-full bg-[var(--c-primary)] opacity-10 blur-[100px] animate-pulse" style={{ animationDuration: '7s' }} />
-            <div className="absolute -right-20 top-10 h-80 w-80 rounded-full bg-[#3B82F6] opacity-10 blur-[80px] animate-pulse" style={{ animationDuration: '5s' }} />
-            {/* Soft grid overlay */}
-            <div className="absolute inset-0 opacity-[0.03]" style={{ backgroundImage: 'linear-gradient(var(--c-text) 1px, transparent 1px), linear-gradient(90deg, var(--c-text) 1px, transparent 1px)', backgroundSize: '24px 24px' }} />
+            <div className="absolute -left-32 -top-32 h-96 w-96 rounded-full bg-[#a8fe43] opacity-[0.08] blur-[100px]" />
+            <div className="absolute -right-20 top-10 h-80 w-80 rounded-full bg-[#3ae484] opacity-[0.08] blur-[80px]" />
           </div>
-          
-          <div className="relative p-8 sm:p-12 z-10 flex flex-col md:flex-row gap-8 items-center md:items-start text-center md:text-left">
-            
-            {/* Avatar & Level */}
+
+          <div className="relative p-7 sm:p-10 z-10 flex flex-col md:flex-row gap-8 items-center md:items-start text-center md:text-left">
             <div className="relative shrink-0 group">
-              <div className="absolute -inset-2 rounded-full bg-gradient-to-br from-[var(--c-primary)] via-[#3B82F6] to-[var(--c-primary)] opacity-40 blur-xl group-hover:opacity-70 transition-opacity duration-700 animate-spin-slow" />
-              <div className="relative h-40 w-40 rounded-[2rem] bg-[var(--c-bg)] p-1.5 shadow-xl rotate-3 group-hover:rotate-0 transition-transform duration-500">
-                <div className="h-full w-full rounded-[1.6rem] bg-gradient-to-br from-[var(--c-surface)] to-[var(--c-surface-soft)] border border-[var(--c-border)] flex items-center justify-center overflow-hidden">
-                  <span className="text-5xl font-bold bg-gradient-to-br from-[var(--c-text)] to-[var(--c-muted)] bg-clip-text text-transparent drop-shadow-sm" style={fontDisplay}>
-                    {initials}
-                  </span>
+              <div className="relative h-36 w-36 sm:h-40 sm:w-40 rounded-[28px] bg-[var(--c-inset)] border border-[var(--c-border-strong)] p-1.5 shadow-xl transition-transform duration-500">
+                <div className="h-full w-full rounded-[22px] bg-[var(--c-surface)] flex items-center justify-center overflow-hidden">
+                  {session?.user?.image ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={session.user.image} alt={name} className="h-full w-full object-cover" />
+                  ) : (
+                    <span className="app-display text-5xl font-bold text-[var(--c-accent-text)]">
+                      {initials}
+                    </span>
+                  )}
                 </div>
               </div>
-              <div className="absolute -bottom-4 left-1/2 -translate-x-1/2 bg-[var(--c-bg)] p-1.5 rounded-xl shadow-lg border border-[var(--c-border)] z-20">
-                <div className="bg-gradient-to-r from-[var(--c-primary)] to-[#4ADE80] px-3 py-1 rounded-lg">
-                  <span className="text-[var(--c-bg)] font-bold text-sm tracking-wide" style={fontMono}>LVL {level}</span>
+              <div className="absolute -bottom-3 left-1/2 -translate-x-1/2 bg-[var(--c-bg)] p-1 rounded-xl shadow-lg border border-[var(--c-border)] z-20">
+                <div className="px-3 py-1 rounded-lg" style={{ background: 'var(--c-flame)' }}>
+                  <span className="app-mono text-[#07140c] font-bold text-xs tracking-wide">LVL {level}</span>
                 </div>
               </div>
             </div>
 
-            {/* Profile Info */}
-            <div className="flex-1 mt-4 md:mt-0 flex flex-col items-center md:items-start w-full">
+            <div className="flex-1 mt-3 md:mt-0 flex flex-col items-center md:items-start w-full">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between w-full gap-6">
                 <div>
-                  <div className="flex items-center justify-center md:justify-start gap-3">
-                    <h1 className="text-4xl sm:text-5xl font-bold text-[var(--c-text)] tracking-tight" style={fontDisplay}>
+                  <div className="flex items-center justify-center md:justify-start gap-3 flex-wrap">
+                    <h1 className="app-display text-3xl sm:text-5xl font-bold text-[var(--c-text)] tracking-[-0.03em]">
                       {name}
                     </h1>
+                    {userPlan === 'ELITE' && (
+                      <span className="app-mono inline-flex items-center gap-1 rounded-full bg-amber-400/20 border border-amber-400/40 px-3 py-1 text-xs font-bold text-amber-300">
+                        👑 ELITE
+                      </span>
+                    )}
+                    {userPlan === 'PRO' && (
+                      <span className="app-mono inline-flex items-center rounded-full bg-[#3ae484]/15 border border-[#3ae484]/35 px-2.5 py-0.5 text-xs font-bold">
+                        <span className="app-gradient-text">PRO</span>
+                      </span>
+                    )}
                     {isVerified ? (
-                      <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--c-primary)]/10 text-[var(--c-primary)] border border-[var(--c-primary)]/20 shadow-[0_0_10px_rgba(34,197,94,0.2)]" title="Verified">
+                      <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#3ae484]/12 text-[var(--c-accent-text)] border border-[#3ae484]/30" title="Verified">
                         <CheckCircle2 size={16} />
                       </div>
                     ) : null}
                   </div>
-                  <div className="flex items-center justify-center md:justify-start gap-3 mt-2 text-[var(--c-muted)] font-medium">
-                    <span className="text-lg">{email}</span>
-                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--c-border)]" />
+                  <div className="flex items-center justify-center md:justify-start gap-3 mt-2 text-[var(--c-muted)] font-medium text-sm sm:text-base">
+                    <span>{email}</span>
+                    <span className="h-1 w-1 rounded-full bg-[var(--c-border-strong)]" />
                     <span className="flex items-center gap-1"><MapPin size={14} />Earth</span>
-                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--c-border)] hidden sm:block" />
-                    <span className="hidden sm:flex items-center gap-1"><CalendarDays size={14} />Active Pioneer</span>
                   </div>
                 </div>
 
-                <div className="flex gap-3 items-center flex-wrap sm:flex-nowrap">
+                <div className="flex gap-2.5 items-center flex-wrap sm:flex-nowrap">
                   {!isVerified && (
-                    <button 
+                    <button
                       onClick={handleVerify}
                       disabled={isVerifying}
-                      className="flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-orange-500/10 border border-orange-500/50 text-orange-500 shadow-sm hover:border-orange-500 hover:bg-orange-500/20 transition-all duration-300 font-semibold w-full sm:w-auto shrink-0 cursor-pointer"
+                      className="app-btn border border-orange-500/45 bg-orange-500/10 text-orange-400 hover:bg-orange-500/20 px-4 py-2.5 text-xs w-full sm:w-auto shrink-0 cursor-pointer"
                     >
                       {isVerifying ? 'Verifying...' : 'Verify Email'}
                     </button>
@@ -338,174 +358,131 @@ export default function ProfilePage() {
                   <button
                     type="button"
                     onClick={() => {
-                      const shareUrl = `${window.location.origin}/profile?user=${(session?.user as any)?.id || ''}`;
+                      const shareUrl = `${window.location.origin}/u/${encodeURIComponent(shareHandle)}`;
                       navigator.clipboard.writeText(shareUrl);
                       toast.success('Public profile link copied to clipboard! 📋');
                     }}
-                    className="flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[var(--c-surface)] border border-[var(--c-border)]/50 shadow-sm hover:border-[var(--c-primary)]/50 hover:text-[var(--c-primary)] transition-all font-semibold cursor-pointer w-full sm:w-auto shrink-0"
-                    title="Share Profile"
+                    className="app-btn app-btn-ghost px-4 py-2.5 text-xs w-full sm:w-auto shrink-0 cursor-pointer"
+                    title="Share Public Profile"
                   >
-                    <Share2 size={16} />
+                    <Share2 size={15} />
                     Share
                   </button>
                   <button
                     type="button"
                     onClick={() => setEditProfileOpen(true)}
-                    className="flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[var(--c-surface)] border border-[var(--c-border)]/50 shadow-sm hover:border-[var(--c-primary)]/50 hover:text-[var(--c-primary)] transition-all font-semibold cursor-pointer w-full sm:w-auto shrink-0"
+                    className="app-btn app-btn-ghost px-4 py-2.5 text-xs w-full sm:w-auto shrink-0 cursor-pointer"
                   >
-                    <Edit3 size={16} />
+                    <Edit3 size={15} />
                     Edit Profile
                   </button>
-                  <Link href="/settings" className="flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[var(--c-surface)] border border-[var(--c-border)]/50 shadow-sm hover:border-[var(--c-primary)]/50 hover:bg-[var(--c-primary)]/5 hover:text-[var(--c-primary)] transition-all duration-300 font-semibold group w-full sm:w-auto shrink-0">
+                  <Link href="/settings" className="app-btn app-btn-ghost px-4 py-2.5 text-xs w-full sm:w-auto shrink-0">
                     Settings
                   </Link>
                   <button
                     onClick={handleSignOut}
-                    className="flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-500 hover:bg-red-500 hover:text-white transition-all duration-300 font-semibold cursor-pointer w-full sm:w-auto shrink-0"
+                    className="app-btn px-4 py-2.5 text-xs bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500 hover:text-white cursor-pointer w-full sm:w-auto shrink-0"
                     title="Sign Out"
                   >
-                    <LogOut size={16} />
+                    <LogOut size={15} />
                     Sign Out
                   </button>
                 </div>
               </div>
 
-              <p className="text-[var(--c-text)]/80 text-lg leading-relaxed mt-6 max-w-2xl text-center md:text-left">
+              <p className="text-[var(--c-muted)] text-base leading-relaxed mt-5 max-w-2xl text-center md:text-left">
                 Building consistent daily habits. 1% better every day. Striving for steady compounding growth.
               </p>
 
-              {/* Progress & Titles */}
-              <div className="w-full mt-8 flex flex-col xl:flex-row xl:items-center gap-6 justify-between bg-[var(--c-surface-soft)]/50 p-5 rounded-2xl border border-[var(--c-border)]/40">
+              <div className="app-inset w-full mt-7 flex flex-col xl:flex-row xl:items-center gap-6 justify-between p-5">
                 <div className="w-full xl:max-w-md">
                   <div className="flex justify-between text-xs mb-2 font-semibold">
-                    <span className="text-[var(--c-primary)] flex items-center gap-1"><Zap size={14} /> Progress to Lv {level + 1}</span>
-                    <span className="text-[var(--c-text)]" style={fontMono}>{xpInCurrentLevel} <span className="text-[var(--c-muted)]">/ {xpNeeded} XP</span></span>
+                    <span className="text-[var(--c-accent-text)] flex items-center gap-1"><Zap size={14} /> <span className="app-gradient-text font-semibold">Progress to Lv {level + 1}</span></span>
+                    <span className="app-mono text-[var(--c-text)]">{xpInCurrentLevel} <span className="text-[var(--c-muted)]">/ {xpNeeded} XP</span></span>
                   </div>
-                  <div className="h-2.5 w-full bg-[var(--c-surface)] rounded-full overflow-hidden border border-[var(--c-border)]/50 shadow-inner">
-                    <div 
-                      className="h-full rounded-full bg-gradient-to-r from-[var(--c-primary)] to-[#60A5FA] relative" 
-                      style={{ width: `${levelProgress}%` }} 
-                    >
-                      <div className="absolute inset-0 bg-white/20 -skew-x-12 animate-[shimmer_2s_infinite]" />
-                    </div>
+                  <div className="h-2.5 w-full bg-[var(--c-heat-0)] rounded-full overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-700"
+                      style={{ width: `${levelProgress}%`, background: 'var(--c-flame-h)' }}
+                    />
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center md:justify-start gap-2">
                   {userTitles.map((title, idx) => (
-                    <span key={idx} className="flex items-center gap-1.5 bg-[var(--c-surface)] border border-[var(--c-border)]/50 text-[var(--c-text)]/90 px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm cursor-default hover:border-[var(--c-primary)]/50 transition-colors">
-                      <Star size={12} className="text-[var(--c-primary)]" />
+                    <span key={idx} className="app-mono flex items-center gap-1.5 bg-[var(--c-surface)] border border-[var(--c-border)] text-[var(--c-text)] px-3 py-1.5 rounded-[10px] text-xs font-semibold">
+                      <Star size={12} className="text-[var(--c-accent-text)]" />
                       {title}
                     </span>
                   ))}
                 </div>
               </div>
-
             </div>
           </div>
         </div>
 
         {/* STATS ROW */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
           {userStats.map((stat, idx) => (
-            <div key={idx} className="group relative p-6 rounded-[24px] border border-[var(--c-border)]/60 bg-[var(--c-surface)] hover:border-[var(--c-border-hover)] transition-all duration-300 hover:shadow-xl hover:shadow-[var(--c-primary)]/5 cursor-default overflow-hidden flex flex-col justify-between">
-              {/* Subtle Glow inside card */}
-              <div className="absolute -right-8 -top-8 h-32 w-32 rounded-full opacity-10 blur-3xl group-hover:opacity-30 transition-opacity duration-500" style={{ backgroundColor: stat.color }} />
-              
+            <div key={idx} className="app-tile group relative p-6 hover:border-[var(--c-border-strong)] transition-all overflow-hidden flex flex-col justify-between">
               <div className="flex justify-between items-start z-10 mb-4">
-                <div className="p-3 rounded-2xl bg-[var(--c-surface-soft)] shadow-sm border border-[var(--c-border)]/40 group-hover:scale-110 transition-transform duration-300" style={{ color: stat.color }}>
-                  <stat.icon size={24} />
+                <div className="app-inset p-3 rounded-[14px]" style={{ color: stat.color }}>
+                  <stat.icon size={22} />
                 </div>
                 <ArrowUpRightIcon />
               </div>
-              
+
               <div className="z-10">
-                <p className="text-3xl font-bold text-[var(--c-text)] tracking-tight mb-1" style={fontMono}>{stat.value}</p>
-                <p className="text-xs text-[var(--c-muted)] font-semibold uppercase tracking-widest">{stat.label}</p>
+                <p className="app-display text-3xl font-bold text-[var(--c-text)] tracking-tight mb-1">{stat.value}</p>
+                <p className="app-mono text-[11px] text-[var(--c-muted)] font-semibold uppercase tracking-widest">{stat.label}</p>
               </div>
             </div>
           ))}
         </div>
 
-        {/* MAIN LAYOUT: HEATMAP & FEED */}
+        {/* MAIN LAYOUT: HEATMAP, BADGES & ACTIVITY */}
         <div className="grid gap-6 lg:grid-cols-12">
-          
-          {/* LEFT COL: Heatmap & Badges */}
           <div className="lg:col-span-5 space-y-6">
-            
-            {/* Consistency Heatmap */}
-            <div className="rounded-[28px] border border-[var(--c-border)]/60 bg-[var(--c-surface)] p-6 sm:p-8">
-              <div className="flex items-center justify-between mb-6">
+            <div className="app-tile p-6 sm:p-8">
+              <div className="flex items-center justify-between mb-6 gap-2 flex-wrap">
                 <div>
-                  <h3 className="text-xl font-semibold text-[var(--c-text)]" style={fontDisplay}>
-                    Consistency
-                  </h3>
-                  <p className="text-sm text-[var(--c-muted)] mt-1">Last 28 days activity</p>
+                  <h3 className="app-display text-xl font-bold text-[var(--c-text)]">Consistency</h3>
+                  <p className="text-sm text-[var(--c-muted)] mt-1">{activeDaysCount} active days (28d)</p>
                 </div>
-                <div className="flex items-center gap-1.5 text-xs font-semibold bg-[var(--c-surface-soft)] px-3 py-1.5 rounded-lg text-[var(--c-primary)]">
+                <div className="app-mono flex items-center gap-1.5 text-xs font-semibold bg-[var(--c-inset)] border border-[var(--c-border)] px-3 py-1.5 rounded-[10px] text-[var(--c-accent-text)]">
                   <TrendingUp size={14} />
-                  +12% vs last month
+                  <span className="app-gradient-text">{monthlyDeltaLabel}</span>
                 </div>
               </div>
-              
-              <div className="flex gap-2 w-full justify-between items-end bg-[var(--c-surface-soft)]/30 p-4 rounded-2xl border border-[var(--c-border)]/40">
-                {/* Simulated Columns for Weeks */}
-                {Array.from({ length: 4 }).map((_, weekIdx) => (
-                  <div key={weekIdx} className="flex flex-col gap-2">
-                    {heatmapData.slice(weekIdx * 7, (weekIdx + 1) * 7).map((day) => (
-                      <div 
-                        key={day.id} 
-                        className={`w-4 h-4 sm:w-5 sm:h-5 rounded-[4px] sm:rounded-md transition-colors duration-300 hover:ring-2 hover:ring-[var(--c-text)]/20 ${getHeatmapColor(day.intensity)}`}
-                        title={`Activity Level ${day.intensity}`}
-                      />
-                    ))}
-                  </div>
+
+              <div className="grid grid-cols-7 gap-2">
+                {heatmapData.map((cell) => (
+                  <div
+                    key={cell.id}
+                    className={`aspect-square rounded-[6px] ${getHeatmapColor(cell.intensity)} transition-all hover:scale-110`}
+                    title={`${cell.count} check-ins on ${cell.date}`}
+                  />
                 ))}
-                
-                {/* Summary Info inside heatmap */}
-                <div className="flex flex-col gap-4 ml-4">
-                  <div className="bg-[var(--c-surface)] border border-[var(--c-border)]/60 p-4 rounded-xl shadow-sm text-center">
-                    <p className="text-3xl font-bold text-[var(--c-text)]" style={fontDisplay}>{activeDaysCount}</p>
-                    <p className="text-[10px] uppercase tracking-widest text-[var(--c-muted)] font-semibold mt-1">Active Days</p>
-                  </div>
-                  <div className="flex items-center justify-between gap-1 text-[10px] text-[var(--c-muted)] font-medium px-1">
-                    <span>Less</span>
-                    <div className="flex gap-1">
-                      <div className="w-2 h-2 rounded-sm bg-[var(--c-surface-soft)] border border-[var(--c-border)]/50" />
-                      <div className="w-2 h-2 rounded-sm bg-[var(--c-primary)]/20" />
-                      <div className="w-2 h-2 rounded-sm bg-[var(--c-primary)]/50" />
-                      <div className="w-2 h-2 rounded-sm bg-[var(--c-primary)]" />
-                    </div>
-                    <span>More</span>
-                  </div>
-                </div>
               </div>
             </div>
 
-            {/* Showcase Badges Grid */}
-            <div className="rounded-[28px] border border-[var(--c-border)]/60 bg-[var(--c-surface)] p-6 sm:p-8">
-               <div className="flex items-center justify-between mb-6">
-                <div>
-                  <h3 className="text-xl font-semibold text-[var(--c-text)]" style={fontDisplay}>
-                    Trophy Case
-                  </h3>
-                  <p className="text-sm text-[var(--c-muted)] mt-1">Rare unlocks</p>
-                </div>
-                <Link href="/achievements" className="flex items-center gap-1 text-xs font-semibold text-[var(--c-primary)] hover:underline bg-[var(--c-primary)]/10 px-3 py-1.5 rounded-lg">
-                  View All <ChevronRight size={14} />
+            <div className="app-tile p-6 sm:p-8">
+              <div className="flex items-center justify-between mb-5">
+                <h3 className="app-display text-xl font-bold text-[var(--c-text)]">Badges</h3>
+                <Link href="/achievements" className="text-xs font-semibold text-[var(--c-accent-text)] hover:underline inline-flex items-center gap-1">
+                  <span className="app-gradient-text">All Badges</span> <ChevronRight size={13} />
                 </Link>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-3">
                 {badges.map((badge, idx) => (
-                  <div key={idx} className="relative group p-4 rounded-2xl border border-[var(--c-border)]/50 bg-[var(--c-surface-soft)] hover:bg-[var(--c-surface)] hover:border-[var(--c-primary)]/40 transition-all duration-300 text-center flex flex-col items-center justify-center gap-3">
-                    <div className="absolute inset-0 rounded-2xl opacity-0 group-hover:opacity-10 transition-opacity blur-md" style={{ backgroundColor: badge.color }} />
-                    <div className={`relative h-14 w-14 rounded-full bg-[var(--c-surface)] border ${badge.unlocked ? 'border-[var(--c-border)]' : 'border-dashed border-[var(--c-border)]/60 opacity-40'} flex items-center justify-center shadow-sm group-hover:scale-110 transition-transform duration-500`}>
-                      <badge.icon size={24} color={badge.unlocked ? badge.color : 'var(--c-muted)'} className="relative z-10 drop-shadow-sm" />
+                  <div key={idx} className="app-inset p-4 text-center flex flex-col items-center justify-center gap-2.5">
+                    <div className={`flex h-12 w-12 rounded-2xl bg-[var(--c-surface)] border ${badge.unlocked ? 'border-[var(--c-border-strong)]' : 'border-dashed border-[var(--c-border)] opacity-45'} items-center justify-center`}>
+                      <badge.icon size={22} color={badge.unlocked ? badge.color : 'var(--c-faint)'} />
                     </div>
                     <div>
-                      <span className={`font-semibold text-sm line-clamp-1 ${badge.unlocked ? 'text-[var(--c-text)]' : 'text-[var(--c-muted)]'}`}>{badge.title}</span>
-                      <span className="text-[11px] text-[var(--c-muted)] font-medium mt-1" style={fontMono}>{badge.date}</span>
+                      <span className={`block font-semibold text-sm line-clamp-1 ${badge.unlocked ? 'text-[var(--c-text)]' : 'text-[var(--c-muted)]'}`}>{badge.title}</span>
+                      <span className="app-mono text-[11px] text-[var(--c-faint)] mt-0.5 block">{badge.date}</span>
                     </div>
                   </div>
                 ))}
@@ -513,99 +490,153 @@ export default function ProfilePage() {
             </div>
           </div>
 
-          {/* RIGHT COL: Activity Timeline */}
-          <div className="lg:col-span-7">
-            <div className="rounded-[32px] border border-[var(--c-border)]/60 bg-[var(--c-surface)] p-8 sm:p-10 h-full shadow-sm">
-              <div className="flex items-center justify-between mb-10 pb-6 border-b border-[var(--c-border)]/40">
-                <div className="flex items-center gap-4">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--c-primary)]/10 text-[var(--c-primary)] border border-[var(--c-primary)]/20 shadow-inner">
-                    <Activity size={24} />
+          <div className="lg:col-span-7 space-y-6">
+            <div className="app-tile p-6 sm:p-8">
+              <div className="flex items-center justify-between mb-6 pb-4 border-b border-[var(--c-border)]">
+                <div className="flex items-center gap-3">
+                  <div className="app-inset flex h-10 w-10 items-center justify-center rounded-xl text-[var(--c-accent-text)]">
+                    <Activity size={20} />
                   </div>
                   <div>
-                    <h3 className="text-2xl font-bold text-[var(--c-text)]" style={fontDisplay}>
-                      Activity Timeline
-                    </h3>
-                    <p className="text-sm text-[var(--c-muted)] mt-1 font-medium">Your recent actions across the platform.</p>
+                    <h3 className="app-display text-xl font-semibold text-[var(--c-text)]">Activity Timeline</h3>
+                    <p className="text-xs text-[var(--c-muted)] mt-0.5">Your recent actions across the platform.</p>
                   </div>
                 </div>
               </div>
 
               {recentActivity.length === 0 ? (
-                <div className="text-center py-16 text-[var(--c-muted)]">
-                  <p className="text-base font-medium">No completions logged yet.</p>
-                  <p className="text-xs text-[var(--c-muted)] mt-1">Check in your habits on the Habits page to see your compounding activity timeline.</p>
+                <div className="app-inset text-center py-10 text-[var(--c-muted)]">
+                  <p className="text-sm font-medium text-[var(--c-text)]">No completions logged yet.</p>
                 </div>
               ) : (
-                <div className="relative border-l-2 border-[var(--c-border)]/40 ml-6 space-y-12 pb-4">
+                <div className="space-y-3">
                   {recentActivity.map((activity, idx) => {
-                    let iconColor = 'var(--c-muted)';
-                    let Icon = CheckCircle2;
-                    
-                    if (activity.type === 'shield') {
-                      iconColor = '#3B82F6';
-                      Icon = Shield;
-                    } else if (activity.type === 'habit') {
-                      iconColor = 'var(--c-primary)';
-                    }
+                    const iconColor = activity.type === 'shield' ? '#38BDF8' : 'var(--c-accent-text)';
+                    const Icon = activity.type === 'shield' ? Shield : CheckCircle2;
 
                     return (
-                      <div key={idx} className="relative pl-12 group cursor-default">
-                        {/* Timeline Dot / Icon */}
-                        <div className="absolute -left-[25px] top-1 h-12 w-12 rounded-full bg-[var(--c-surface)] border-4 border-[var(--c-surface)] flex items-center justify-center group-hover:scale-110 transition-all duration-300 shadow-md z-10 ring-1 ring-[var(--c-border)] group-hover:ring-[var(--c-primary)]">
-                          <div className="absolute inset-0 rounded-full opacity-10" style={{ backgroundColor: iconColor }} />
-                          <Icon size={20} color={iconColor} className="relative z-10" />
+                      <div key={idx} className="app-note items-center justify-between">
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--c-surface)] border border-[var(--c-border)]">
+                            <Icon size={17} color={iconColor} />
+                          </div>
+                          <p className="text-sm font-semibold text-[var(--c-text)] truncate">{activity.text}</p>
                         </div>
-                        
-                        {/* Content Card */}
-                        <div className="flex flex-col gap-2 p-5 rounded-2xl border border-[var(--c-border)]/40 bg-[var(--c-surface-soft)]/50 group-hover:border-[var(--c-primary)]/30 group-hover:bg-[var(--c-surface)] transition-all duration-300 shadow-sm group-hover:shadow-md">
-                          <p className="text-lg text-[var(--c-text)] font-semibold leading-snug group-hover:text-[var(--c-primary)] transition-colors duration-300">
-                            {activity.text}
-                          </p>
-                          <span className="text-xs text-[var(--c-muted)] font-medium flex items-center gap-1.5" style={fontMono}>
-                            <CalendarDays size={12} />
-                            {activity.time}
-                          </span>
-                        </div>
+                        <span className="app-mono text-xs text-[var(--c-faint)] flex items-center gap-1.5 shrink-0">
+                          <CalendarDays size={12} />
+                          {activity.time}
+                        </span>
                       </div>
                     );
                   })}
                 </div>
               )}
-              
-              <div className="mt-12 flex justify-center">
-                <button className="flex items-center gap-2 text-sm font-semibold text-[var(--c-text)] px-8 py-3.5 rounded-full border border-[var(--c-border)] bg-[var(--c-surface-soft)] hover:border-[var(--c-primary)]/50 hover:bg-[var(--c-primary)]/10 transition-all duration-300 shadow-sm">
-                  View Older History <ChevronRight size={16} />
-                </button>
+            </div>
+
+            {/* SOCIAL CIRCLE, FRIEND REQUESTS & FOLLOWING */}
+            <div className="app-tile p-6 sm:p-8">
+              <div className="flex items-center justify-between mb-5 pb-4 border-b border-[var(--c-border)]">
+                <div className="flex items-center gap-3">
+                  <div className="app-inset flex h-10 w-10 items-center justify-center rounded-xl text-[var(--c-accent-text)]">
+                    <Users size={20} />
+                  </div>
+                  <div>
+                    <h3 className="app-display text-xl font-semibold text-[var(--c-text)]">Your Circle &amp; Connections</h3>
+                    <p className="text-xs text-[var(--c-muted)] mt-0.5">
+                      {acceptedFriends.length} friends · {followingList.length} following · {incomingRequests.length} pending requests
+                    </p>
+                  </div>
+                </div>
+                <Link href="/leaderboard" className="text-xs font-semibold app-gradient-text hover:underline">
+                  Find Peers &rarr;
+                </Link>
               </div>
+
+              {incomingRequests.length > 0 && (
+                <div className="mb-5 space-y-2">
+                  <p className="text-xs font-bold uppercase tracking-wider text-amber-400">Pending Friend Requests</p>
+                  {incomingRequests.map((req) => (
+                    <div key={req.friendshipId} className="flex items-center justify-between rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[var(--c-text)] truncate">{req.name}</p>
+                        <p className="text-xs text-[var(--c-muted)]">Level {req.level} · {req.totalXp} XP</p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            userId &&
+                            respondFriendMutation.mutate(
+                              { userId, friendshipId: req.friendshipId, action: 'ACCEPT' },
+                              { onSuccess: () => toast.success(`Connected with ${req.name}!`) }
+                            )
+                          }
+                          className="app-gradient-btn inline-flex items-center gap-1 rounded-lg border border-[#3ae484]/60 px-3 py-1.5 text-xs font-bold text-[#07140c]"
+                        >
+                          <UserCheck size={13} /> Accept
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            userId &&
+                            respondFriendMutation.mutate(
+                              { userId, friendshipId: req.friendshipId, action: 'DECLINE' },
+                              { onSuccess: () => toast.success('Request declined') }
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-xs font-semibold text-red-400"
+                        >
+                          <UserX size={13} /> Decline
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {acceptedFriends.length === 0 && followingList.length === 0 ? (
+                <div className="app-inset p-6 text-center text-xs text-[var(--c-muted)]">
+                  No friends or following connections yet. Visit the Leaderboard to add peers!
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {[...acceptedFriends, ...followingList].map((peer) => (
+                    <div key={peer.friendshipId} className="flex items-center justify-between rounded-xl border border-[var(--c-border)] bg-[var(--c-surface-soft)] px-4 py-3">
+                      <div className="min-w-0">
+                        <Link
+                          href={`/u/${encodeURIComponent((peer.username || peer.id).replace('@', ''))}`}
+                          className="text-sm font-semibold text-[var(--c-text)] hover:text-[var(--c-accent-text)] transition-colors"
+                        >
+                          {peer.name} {peer.plan === 'ELITE' ? '👑' : ''}
+                        </Link>
+                        <p className="text-xs text-[var(--c-muted)]">
+                          {peer.relationType === 'FOLLOW' ? 'Following' : 'Friend'} · LVL {peer.level} · {peer.totalXp.toLocaleString()} XP
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          userId &&
+                          removeFriendMutation.mutate(
+                            { userId, friendId: peer.id },
+                            { onSuccess: () => toast.success(`Removed ${peer.name}`) }
+                          )
+                        }
+                        title="Remove connection"
+                        className="rounded-lg p-1.5 text-[var(--c-muted)] hover:bg-red-500/10 hover:text-red-400 transition-colors"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
-
         </div>
       </div>
-      
-      <EditProfileModal
-        isOpen={editProfileOpen}
-        onClose={() => setEditProfileOpen(false)}
-      />
 
-      <style dangerouslySetInnerHTML={{__html: `
-        @keyframes shimmer {
-          100% {
-            transform: translateX(100%) skewX(-12deg);
-          }
-        }
-        @keyframes spin-slow {
-          from {
-            transform: rotate(0deg);
-          }
-          to {
-            transform: rotate(360deg);
-          }
-        }
-        .animate-spin-slow {
-          animation: spin-slow 20s linear infinite;
-        }
-      `}} />
+      <EditProfileModal isOpen={editProfileOpen} onClose={() => setEditProfileOpen(false)} />
     </main>
   );
 }
@@ -618,4 +649,3 @@ function ArrowUpRightIcon() {
     </svg>
   );
 }
-

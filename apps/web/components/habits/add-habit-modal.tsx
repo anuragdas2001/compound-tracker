@@ -1,13 +1,11 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Flame, Minus, Plus, X } from 'lucide-react';
+import { ChevronDown, Flame, Lock, Minus, Plus, X } from 'lucide-react';
+import Link from 'next/link';
 
 import { C, fontDisplay, fontMono } from './constants';
-
-/* ----------------------------------------------------------------------- */
-/* Types & shared helpers (export so Today / Insights can reuse them)      */
-/* ----------------------------------------------------------------------- */
+import { HABIT_CATEGORIES, HABIT_ICON_OPTIONS, getHabitIcon } from './habit-icons';
 
 export type HabitMode = 'daily' | 'days' | 'flex';
 export type HabitGoal = 'done' | 'count';
@@ -15,21 +13,17 @@ export type HabitColor = 'green' | 'sky' | 'violet' | 'rose' | 'amber' | 'teal';
 
 export interface NewHabitDraft {
   name: string;
-  /** daily = every day, days = chosen weekdays, flex = N days a week on any days */
   mode: HabitMode;
-  /** Weekday indexes, Mon = 0 ... Sun = 6 (matches `weekDays` in MomentumApp). Used when mode === 'days'. */
   days: number[];
-  /** Used when mode === 'flex' (1-6). */
   perWeek: number;
   goal: HabitGoal;
-  /** Used when goal === 'count'. */
   target: number;
   unit: string;
-  /** Short reason, shown back to the user when they need it. */
   why: string;
-  /** "Smallest version" for hard days. Completing it still counts. */
   mini: string;
   color: HabitColor;
+  icon: string;
+  category: string;
 }
 
 export interface NewHabitModalProps {
@@ -37,9 +31,20 @@ export interface NewHabitModalProps {
   onClose: () => void;
   onCreate: (draft: NewHabitDraft) => void;
   isSubmitting?: boolean;
-  habitToEdit?: { 
-    name: string; category?: string; color?: string; 
-    mode?: string; days?: number[]; perWeek?: number; goal?: string; target?: number; unit?: string; why?: string; mini?: string; 
+  userPlan?: string;
+  habitToEdit?: {
+    name: string;
+    category?: string;
+    icon?: string;
+    color?: string;
+    mode?: string;
+    days?: number[];
+    perWeek?: number;
+    goal?: string;
+    target?: number;
+    unit?: string;
+    why?: string;
+    mini?: string;
   } | null;
 }
 
@@ -55,12 +60,12 @@ export const HABIT_COLORS: Record<HabitColor, string> = {
 const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const QUICK: (Partial<NewHabitDraft> & { name: string })[] = [
-  { name: 'Drink water', goal: 'count', target: 8, unit: 'glasses', color: 'sky' },
-  { name: 'Read 10 pages', mini: 'Read one page', color: 'violet' },
-  { name: 'Walk outside', mini: 'Step out for five minutes', color: 'green' },
-  { name: 'Stretch', mini: 'Touch your toes once', color: 'teal' },
-  { name: 'Journal', mini: 'Write one sentence', color: 'rose' },
-  { name: 'Meditate', mini: 'Three slow breaths', color: 'amber' },
+  { name: 'Drink water', goal: 'count', target: 8, unit: 'glasses', color: 'sky', icon: 'droplet', category: 'Health' },
+  { name: 'Read 10 pages', mini: 'Read one page', color: 'violet', icon: 'book', category: 'Learning' },
+  { name: 'Walk outside', mini: 'Step out for five minutes', color: 'green', icon: 'sun', category: 'Fitness' },
+  { name: 'Stretch', mini: 'Touch your toes once', color: 'teal', icon: 'heart', category: 'Health' },
+  { name: 'Journal', mini: 'Write one sentence', color: 'rose', icon: 'sparkles', category: 'Mindfulness' },
+  { name: 'Meditate', mini: 'Three slow breaths', color: 'amber', icon: 'brain', category: 'Mindfulness' },
 ];
 
 export function scheduleLabel(h: Pick<NewHabitDraft, 'mode' | 'days' | 'perWeek'>) {
@@ -84,11 +89,9 @@ const emptyDraft = (): NewHabitDraft => ({
   why: '',
   mini: '',
   color: 'green',
+  icon: 'target',
+  category: 'Health',
 });
-
-/* ----------------------------------------------------------------------- */
-/* Small UI pieces                                                         */
-/* ----------------------------------------------------------------------- */
 
 const inputCls =
   'w-full rounded-xl border px-3.5 py-3 text-base outline-none transition-colors placeholder:text-[#7E9486]/70 focus:border-[#22C55E]/70 focus:ring-2 focus:ring-[#22C55E]/20';
@@ -135,7 +138,7 @@ function Segmented<T extends string>({
   labelledBy,
 }: {
   value: T;
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; locked?: boolean }[];
   onChange: (v: T) => void;
   labelledBy: string;
 }) {
@@ -158,7 +161,7 @@ function Segmented<T extends string>({
             type="button"
             aria-pressed={on}
             onClick={() => onChange(o.value)}
-            className="rounded-xl px-2 py-2.5 text-sm font-medium transition-all"
+            className="flex items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-sm font-medium transition-all"
             style={{
               backgroundColor: on ? C.deep : 'transparent',
               color: on ? '#FFFFFF' : C.muted,
@@ -166,6 +169,7 @@ function Segmented<T extends string>({
             }}
           >
             {o.label}
+            {o.locked && <Lock className="h-3 w-3 text-amber-400" />}
           </button>
         );
       })}
@@ -173,28 +177,32 @@ function Segmented<T extends string>({
   );
 }
 
-/* ----------------------------------------------------------------------- */
-/* Modal                                                                   */
-/* ----------------------------------------------------------------------- */
-
-export function AddHabitModal({ open, onClose, onCreate, isSubmitting = false, habitToEdit }: NewHabitModalProps) {
+export function AddHabitModal({
+  open,
+  onClose,
+  onCreate,
+  isSubmitting = false,
+  userPlan = 'STARTER',
+  habitToEdit,
+}: NewHabitModalProps) {
   const [draft, setDraft] = useState<NewHabitDraft>(emptyDraft);
   const [moreOpen, setMoreOpen] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
 
+  const isStarter = userPlan === 'STARTER';
+
   const set = <K extends keyof NewHabitDraft>(k: K, v: NewHabitDraft[K]) => setDraft((d) => ({ ...d, [k]: v }));
 
-  // Fresh form each time it opens; restore focus when it closes.
   useEffect(() => {
     if (!open) return;
     returnFocus.current = document.activeElement as HTMLElement | null;
-    
+
     if (habitToEdit) {
       setDraft({
         ...emptyDraft(),
         name: habitToEdit.name,
-        why: habitToEdit.why || habitToEdit.category || '',
+        why: habitToEdit.why || '',
         color: (habitToEdit.color as HabitColor) || 'green',
         mode: (habitToEdit.mode as HabitMode) || 'daily',
         days: habitToEdit.days || [0, 1, 2, 3, 4],
@@ -203,13 +211,15 @@ export function AddHabitModal({ open, onClose, onCreate, isSubmitting = false, h
         target: habitToEdit.target || 8,
         unit: habitToEdit.unit || '',
         mini: habitToEdit.mini || '',
+        icon: habitToEdit.icon || 'target',
+        category: habitToEdit.category || 'Health',
       });
-      setMoreOpen(!!habitToEdit.why || !!habitToEdit.category || !!habitToEdit.mini || !!habitToEdit.unit);
+      setMoreOpen(true);
     } else {
       setDraft(emptyDraft());
       setMoreOpen(false);
     }
-    
+
     const t = setTimeout(() => nameRef.current?.focus(), 30);
     return () => {
       clearTimeout(t);
@@ -227,8 +237,11 @@ export function AddHabitModal({ open, onClose, onCreate, isSubmitting = false, h
   if (!open) return null;
 
   const name = draft.name.trim();
+  const scheduleLockedByPlan = isStarter && draft.mode !== 'daily';
   const problem = !name
     ? 'Give it a name to continue'
+    : scheduleLockedByPlan
+    ? 'Custom schedules require a Pro plan'
     : draft.mode === 'days' && draft.days.length === 0
     ? 'Pick at least one day'
     : draft.goal === 'count' && draft.target < 2
@@ -236,7 +249,9 @@ export function AddHabitModal({ open, onClose, onCreate, isSubmitting = false, h
     : '';
   const canSubmit = !problem && !isSubmitting;
 
-  const color = HABIT_COLORS[draft.color];
+  const color = HABIT_COLORS[draft.color] || '#22C55E';
+  const PreviewIcon = getHabitIcon(draft.icon);
+
   const dueToday = (() => {
     if (draft.mode !== 'days') return true;
     const todayIdx = (new Date().getDay() + 6) % 7;
@@ -260,6 +275,8 @@ export function AddHabitModal({ open, onClose, onCreate, isSubmitting = false, h
       unit: q.unit ?? '',
       mini: q.mini ?? '',
       color: q.color ?? d.color,
+      icon: q.icon ?? d.icon,
+      category: q.category ?? d.category,
     }));
     setMoreOpen(true);
     nameRef.current?.focus();
@@ -290,7 +307,7 @@ export function AddHabitModal({ open, onClose, onCreate, isSubmitting = false, h
       ? 'Due every day. Do it at any hour.'
       : draft.mode === 'days'
       ? 'Due only on the days you pick. Other days it rests.'
-      : 'Hit the number any way you like. No fixed days.';
+      : 'Complete N times across Monday–Sunday, on any days you prefer.';
 
   return (
     <div
@@ -304,7 +321,6 @@ export function AddHabitModal({ open, onClose, onCreate, isSubmitting = false, h
         className="grid max-h-[92vh] w-full max-w-[900px] overflow-y-auto rounded-[26px] border shadow-2xl md:grid-cols-[minmax(0,1fr)_300px]"
         style={{ borderColor: C.borderHover, backgroundColor: C.surface }}
       >
-        {/* ============ FORM ============ */}
         <form onSubmit={submit} noValidate className="flex min-w-0 flex-col gap-[22px] p-5 pb-0 sm:p-[26px] sm:pb-0">
           <div className="flex items-center justify-between">
             <h2 id="nh-title" className="text-2xl font-semibold" style={{ color: C.text, ...fontDisplay }}>
@@ -321,7 +337,6 @@ export function AddHabitModal({ open, onClose, onCreate, isSubmitting = false, h
             </button>
           </div>
 
-          {/* Name */}
           <div className="flex flex-col gap-2">
             <Label htmlFor="nh-name" aside={`${draft.name.length}/40`}>
               What will you do?
@@ -360,7 +375,6 @@ export function AddHabitModal({ open, onClose, onCreate, isSubmitting = false, h
             </div>
           </div>
 
-          {/* Days */}
           <div className="flex flex-col gap-2">
             <Label id="nh-days">Which days?</Label>
             <Segmented<HabitMode>
@@ -369,10 +383,19 @@ export function AddHabitModal({ open, onClose, onCreate, isSubmitting = false, h
               onChange={(v) => set('mode', v)}
               options={[
                 { value: 'daily', label: 'Every day' },
-                { value: 'days', label: 'Pick days' },
-                { value: 'flex', label: 'Flexible' },
+                { value: 'days', label: 'Pick days', locked: isStarter },
+                { value: 'flex', label: 'Flexible', locked: isStarter },
               ]}
             />
+
+            {scheduleLockedByPlan && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+                <span>Pick-days and Flex weekly quotas unlock with Compound Pro.</span>
+                <Link href="/pricing" className="shrink-0 font-bold underline hover:text-amber-200">
+                  Upgrade
+                </Link>
+              </div>
+            )}
 
             {draft.mode === 'days' && (
               <div className="grid grid-cols-7 gap-1.5">
@@ -436,7 +459,6 @@ export function AddHabitModal({ open, onClose, onCreate, isSubmitting = false, h
             </p>
           </div>
 
-          {/* More options */}
           <div className="border-t pt-4" style={{ borderColor: C.border }}>
             <button
               type="button"
@@ -446,9 +468,9 @@ export function AddHabitModal({ open, onClose, onCreate, isSubmitting = false, h
               style={{ color: C.text }}
             >
               <span>
-                More options{' '}
+                Personalize &amp; More Options{' '}
                 <span className="ml-1 text-[12.5px] font-normal" style={{ color: C.muted }}>
-                  all optional
+                  icon, category, mini target
                 </span>
               </span>
               <ChevronDown className={`h-4 w-4 transition-transform ${moreOpen ? 'rotate-180' : ''}`} style={{ color: C.muted }} />
@@ -456,6 +478,59 @@ export function AddHabitModal({ open, onClose, onCreate, isSubmitting = false, h
 
             {moreOpen && (
               <div className="flex flex-col gap-[18px] pt-[18px]">
+                {/* Icon & Category */}
+                <div className="flex flex-col gap-2">
+                  <Label id="nh-category">Category</Label>
+                  <div className="flex flex-wrap gap-2">
+                    {HABIT_CATEGORIES.map((cat) => {
+                      const active = draft.category === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => set('category', cat)}
+                          className="rounded-full border px-3 py-1 text-xs font-medium transition-colors"
+                          style={{
+                            borderColor: active ? color : C.border,
+                            backgroundColor: active ? `${color}22` : C.surfaceSoft,
+                            color: active ? C.text : C.muted,
+                          }}
+                        >
+                          {cat}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <Label id="nh-icon">Habit Icon</Label>
+                  <div className="grid grid-cols-6 gap-2 sm:grid-cols-12">
+                    {HABIT_ICON_OPTIONS.map((opt) => {
+                      const IconComp = opt.icon;
+                      const active = draft.icon === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          title={opt.label}
+                          aria-label={opt.label}
+                          aria-pressed={active}
+                          onClick={() => set('icon', opt.id)}
+                          className="flex h-9 w-9 items-center justify-center rounded-xl border transition-all"
+                          style={{
+                            borderColor: active ? color : C.border,
+                            backgroundColor: active ? `${color}26` : C.surfaceSoft,
+                            color: active ? color : C.muted,
+                          }}
+                        >
+                          <IconComp className="h-4 w-4" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="flex flex-col gap-2">
                   <Label id="nh-goal">How do you finish it?</Label>
                   <Segmented<HabitGoal>
@@ -549,7 +624,6 @@ export function AddHabitModal({ open, onClose, onCreate, isSubmitting = false, h
             )}
           </div>
 
-          {/* Sticky footer */}
           <div
             className="sticky bottom-0 z-[2] -mx-5 mt-auto flex flex-wrap items-center justify-end gap-2.5 border-t px-5 py-3.5 sm:-mx-[26px] sm:px-[26px]"
             style={{ borderColor: C.border, backgroundColor: C.surface }}
@@ -564,23 +638,20 @@ export function AddHabitModal({ open, onClose, onCreate, isSubmitting = false, h
             <button
               type="button"
               onClick={onClose}
-              className="rounded-full border px-5 py-3 text-sm font-medium transition-colors hover:text-[var(--c-text)]"
-              style={{ borderColor: C.border, color: C.muted }}
+              className="app-btn app-btn-ghost px-5 py-3 text-sm"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={!canSubmit}
-              className="rounded-full px-6 py-3 text-sm font-semibold transition hover:opacity-90 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
-              style={{ backgroundColor: C.primary, color: '#FFFFFF' }}
+              className="app-btn app-btn-primary px-6 py-3 text-sm disabled:cursor-not-allowed disabled:opacity-40"
             >
               {isSubmitting ? 'Saving…' : habitToEdit ? 'Save changes' : 'Create habit'}
             </button>
           </div>
         </form>
 
-        {/* ============ LIVE PREVIEW ============ */}
         <aside
           aria-label="Preview"
           className="flex flex-col gap-3.5 border-t p-5 sm:p-[26px] md:rounded-r-[26px] md:border-l md:border-t-0"
@@ -595,14 +666,24 @@ export function AddHabitModal({ open, onClose, onCreate, isSubmitting = false, h
             style={{ borderColor: C.border, backgroundColor: C.surfaceSoft }}
           >
             <span
-              className="flex h-8 w-8 items-center justify-center rounded-full border-2"
-              style={{ borderColor: `${color}8C` }}
+              className="flex h-9 w-9 items-center justify-center rounded-xl border"
+              style={{ borderColor: `${color}66`, backgroundColor: `${color}1A`, color }}
               aria-hidden
-            />
+            >
+              <PreviewIcon className="h-4 w-4" />
+            </span>
             <div className="min-w-0">
-              <p className="break-words font-semibold" style={{ color: C.text }}>
-                {name || 'Your new habit'}
-              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="break-words font-semibold" style={{ color: C.text }}>
+                  {name || 'Your new habit'}
+                </p>
+                <span
+                  className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                  style={{ backgroundColor: `${color}1F`, color }}
+                >
+                  {draft.category}
+                </span>
+              </div>
               <p className="mt-0.5 text-[12.5px]" style={{ color: C.muted }}>
                 {scheduleLabel(draft)}
                 {draft.goal === 'count' && ` · 0 / ${Math.max(2, draft.target)}${draft.unit.trim() ? ` ${draft.unit.trim()}` : ''}`}
@@ -627,7 +708,7 @@ export function AddHabitModal({ open, onClose, onCreate, isSubmitting = false, h
                     className="max-w-full truncate rounded-full border border-dashed px-3 py-1 text-xs"
                     style={{ borderColor: C.borderHover, color: C.muted }}
                   >
-                    Small version: {draft.mini.trim()}
+                    2-Min: {draft.mini.trim()}
                   </span>
                 )}
               </div>
