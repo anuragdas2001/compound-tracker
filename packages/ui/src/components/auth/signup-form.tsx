@@ -71,7 +71,7 @@ export function SignupForm({ onSubmit, onGoogle, onGithub }: SignupFormProps) {
 
       <FormError message={formError} />
 
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <Field
           label="Full name"
           icon={User}
@@ -110,7 +110,7 @@ export function SignupForm({ onSubmit, onGoogle, onGithub }: SignupFormProps) {
         </div>
       </div>
 
-      <div className="mb-3 mt-2.5">
+      <div className="mb-4 mt-3.5">
         <Checkbox
           checked={agree}
           onChange={(v) => {
@@ -132,7 +132,7 @@ export function SignupForm({ onSubmit, onGoogle, onGithub }: SignupFormProps) {
 
       <SubmitButton loading={loading}>Start my streak</SubmitButton>
 
-      <p className="mt-3 text-center text-xs text-[rgba(232,255,241,0.64)]">
+      <p className="mt-3.5 text-center text-[13px] text-[rgba(232,255,241,0.64)]">
         Already have an account?{' '}
         <Link href="/login" className="font-semibold text-[#a8fe43] transition hover:text-[#b4ff3a]">
           Log in

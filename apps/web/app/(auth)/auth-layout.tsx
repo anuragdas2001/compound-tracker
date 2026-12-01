@@ -39,12 +39,12 @@ function Sparkle({ className }: { className?: string }) {
 function Logo() {
   return (
     <Link href="/" className="group inline-flex items-center gap-2.5" aria-label="Habitly home">
-      <div className="relative h-8 w-8 flex-none transition-transform duration-300 group-hover:scale-105">
+      <div className="relative h-9 w-9 flex-none transition-transform duration-300 group-hover:scale-105">
         <Image
           src="/habitly-mark.png"
           alt="Habitly Mark"
-          width={64}
-          height={64}
+          width={72}
+          height={72}
           className="h-full w-full object-contain"
           priority
         />
@@ -52,9 +52,9 @@ function Logo() {
       <Image
         src="/habitly-wordmark.png"
         alt="Habitly"
-        width={120}
-        height={26}
-        className="h-5 w-auto object-contain transition-opacity duration-300 group-hover:opacity-90"
+        width={130}
+        height={29}
+        className="h-6 w-auto object-contain transition-opacity duration-300 group-hover:opacity-90"
         priority
       />
     </Link>
@@ -62,7 +62,7 @@ function Logo() {
 }
 
 /* ----------------------------------------------------------------------- */
-/* Left showcase card: Compact Habitly TodayCard + Daily streaks strip     */
+/* Left showcase card: Habitly TodayCard + Daily streaks strip             */
 /* ----------------------------------------------------------------------- */
 
 function AuthPreviewCard() {
@@ -84,40 +84,40 @@ function AuthPreviewCard() {
   }
 
   return (
-    <div className="relative max-w-[440px]">
-      <Sparkle className="hb-sparkle -left-3.5 -top-4 h-4 w-4 text-[color:var(--hb-emerald)] opacity-80" />
-      <Sparkle className="hb-sparkle -right-2.5 top-1/3 h-3.5 w-3.5 text-[color:var(--hb-lime)] opacity-70" />
+    <div className="relative w-full max-w-[520px]">
+      <Sparkle className="hb-sparkle -left-4 -top-4 h-5 w-5 text-[color:var(--hb-emerald)] opacity-80" />
+      <Sparkle className="hb-sparkle -right-3 top-1/3 h-4 w-4 text-[color:var(--hb-lime)] opacity-70" />
 
-      <div className="hb-today p-4">
+      <div className="hb-today !rounded-[28px] p-5 sm:p-6">
         {/* Streak header */}
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
             <Image
               src="/habitly-mark.png"
               alt="Streak flame"
-              width={72}
-              height={72}
-              className="hb-flame h-9 w-9 object-contain"
+              width={88}
+              height={88}
+              className="hb-flame h-11 w-11 object-contain"
               data-lit={allDone}
               data-bump={touched && allDone}
             />
             <div>
-              <p className="text-[11px] font-medium text-[color:var(--hb-muted)]">Current streak</p>
-              <p className="flex items-baseline gap-1.5">
+              <p className="text-xs font-medium text-[color:var(--hb-muted)]">Current streak</p>
+              <p className="flex items-baseline gap-2">
                 <span
                   key={streak}
-                  className="hb-streak-num hb-display text-3xl font-bold leading-none"
+                  className="hb-streak-num hb-display text-[2.6rem] font-bold leading-none"
                   data-bump={touched}
                 >
                   {streak}
                 </span>
-                <span className="text-xs text-[color:var(--hb-muted)]">days</span>
+                <span className="text-sm text-[color:var(--hb-muted)]">days</span>
               </p>
             </div>
           </div>
 
           <span
-            className="rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors"
+            className="rounded-full border px-3 py-1 text-xs font-medium transition-colors"
             style={{
               borderColor: allDone ? 'rgba(168,254,67,0.4)' : 'var(--hb-line-strong)',
               color: allDone ? 'var(--hb-lime)' : 'var(--hb-muted)',
@@ -130,7 +130,7 @@ function AuthPreviewCard() {
 
         {/* Segmented bar */}
         <div
-          className="mt-2.5 grid grid-cols-3 gap-1.5"
+          className="mt-4 grid grid-cols-3 gap-1.5"
           role="progressbar"
           aria-label="Preview habits completed"
           aria-valuemin={0}
@@ -138,55 +138,55 @@ function AuthPreviewCard() {
           aria-valuenow={count}
         >
           {PREVIEW_HABITS.map((h, i) => (
-            <div key={h.id} className="hb-seg !h-[5px]" data-on={i < count} />
+            <div key={h.id} className="hb-seg" data-on={i < count} />
           ))}
         </div>
 
         {/* Interactive checklist */}
-        <ul className="mt-2.5 space-y-1.5">
+        <ul className="mt-3.5 space-y-2">
           {PREVIEW_HABITS.map((h) => (
             <li key={h.id}>
-              <label className="hb-habit !rounded-[12px] !px-3 !py-1.5">
+              <label className="hb-habit !rounded-[14px] !px-3.5 !py-2.5">
                 <input
                   type="checkbox"
                   className="sr-only"
                   checked={done[h.id]}
                   onChange={() => toggle(h.id)}
                 />
-                <span className="hb-box !h-[22px] !w-[22px] !rounded-[6px]" aria-hidden="true">
-                  <Check className="h-3 w-3" strokeWidth={3} />
+                <span className="hb-box !h-6 !w-6 !rounded-[7px]" aria-hidden="true">
+                  <Check className="h-3.5 w-3.5" strokeWidth={3} />
                 </span>
                 <span className="hb-habit-text flex flex-1 items-baseline justify-between gap-3">
-                  <strong className="text-[13px] font-semibold">{h.label}</strong>
-                  <span className="text-[11px] text-[color:var(--hb-faint)]">{h.detail}</span>
+                  <strong className="text-sm font-semibold">{h.label}</strong>
+                  <span className="text-xs text-[color:var(--hb-faint)]">{h.detail}</span>
                 </span>
               </label>
             </li>
           ))}
         </ul>
 
-        <p className="mt-2 text-[11px] text-[color:var(--hb-muted)]" aria-live="polite">
+        <p className="mt-3 text-xs text-[color:var(--hb-muted)]" aria-live="polite">
           {allDone
             ? 'All done. Day 127 is in the books.'
             : `Finish the last ${remaining === 1 ? 'habit' : `${remaining} habits`} to make it day 127.`}
         </p>
 
         {/* Weekly streak nodes footer */}
-        <div className="hb-inset mt-2.5 px-3 py-2.5">
-          <div className="mb-1.5 flex items-center justify-between text-[11px]">
+        <div className="hb-inset mt-3.5 px-4 py-3">
+          <div className="mb-2 flex items-center justify-between text-xs">
             <span className="inline-flex items-center gap-1.5 font-medium text-[color:var(--hb-mint)]">
-              <Flame className="h-3 w-3 text-[color:var(--hb-lime)]" aria-hidden="true" />
+              <Flame className="h-3.5 w-3.5 text-[color:var(--hb-lime)]" aria-hidden="true" />
               Daily streaks
             </span>
             <span className="text-[color:var(--hb-faint)]">This week</span>
           </div>
-          <ol className="grid grid-cols-7 gap-1.5" aria-label="This week">
+          <ol className="grid grid-cols-7 gap-2" aria-label="This week">
             {WEEK.map((d, i) => {
               const isToday = i === 6;
               return (
-                <li key={i} className="flex flex-col items-center gap-0.5">
+                <li key={i} className="flex flex-col items-center gap-1">
                   <span
-                    className="grid h-6 w-6 place-items-center rounded-full border"
+                    className="grid h-7 w-7 place-items-center rounded-full border"
                     style={
                       isToday && !allDone
                         ? {
@@ -204,16 +204,16 @@ function AuthPreviewCard() {
                       <Image
                         src="/habitly-mark.png"
                         alt="Today"
-                        width={24}
-                        height={24}
-                        className="hb-flame h-3.5 w-3.5 object-contain"
+                        width={28}
+                        height={28}
+                        className="hb-flame h-4 w-4 object-contain"
                         data-lit="true"
                       />
                     ) : (
-                      <Check className="h-3 w-3" strokeWidth={3} aria-label="Done" />
+                      <Check className="h-3.5 w-3.5" strokeWidth={3} aria-label="Done" />
                     )}
                   </span>
-                  <span className="text-[9.5px] text-[color:var(--hb-faint)]">{d}</span>
+                  <span className="text-[10px] text-[color:var(--hb-faint)]">{d}</span>
                 </li>
               );
             })}
@@ -236,7 +236,7 @@ function AuthTabs({ isSignup }: { isSignup: boolean }) {
 
   return (
     <div
-      className="relative mb-2.5 grid grid-cols-2 rounded-[12px] border p-0.5"
+      className="relative mb-3.5 grid w-full grid-cols-2 rounded-[14px] border p-1"
       style={{
         borderColor: 'var(--hb-line-strong)',
         background: 'var(--hb-panel)',
@@ -246,14 +246,14 @@ function AuthTabs({ isSignup }: { isSignup: boolean }) {
         <Link
           key={t.href}
           href={t.href}
-          className={`relative z-10 rounded-[9px] py-1.5 text-center text-xs sm:text-[13px] font-semibold transition-colors ${
+          className={`relative z-10 rounded-[10px] py-2.5 text-center text-sm font-semibold transition-colors ${
             t.active ? 'text-[#07140c]' : 'text-[color:var(--hb-muted)] hover:text-[#e8fff1]'
           }`}
         >
           {t.active && (
             <motion.span
               layoutId="auth-tab-pill"
-              className="absolute inset-0 -z-10 rounded-[9px]"
+              className="absolute inset-0 -z-10 rounded-[10px]"
               style={{ backgroundImage: 'var(--hb-flame)', backgroundColor: 'var(--hb-emerald)' }}
               transition={{ type: 'spring', stiffness: 420, damping: 34 }}
             />
@@ -282,13 +282,15 @@ export default function AuthLayout({
   const isSignup = /sign-?up|register/i.test(pathname);
 
   return (
-    <div className="hb relative z-10 flex min-h-screen flex-col">
-      <div className="hb-grid" aria-hidden="true" />
-      <div className="hb-glow" aria-hidden="true" />
+    <div className="hb relative z-10 flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden">
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+        <div className="hb-grid" />
+        <div className="hb-glow" />
+      </div>
 
-      {/* Split main stage — sized to fit without scrolling at 100% zoom */}
+      {/* Split main stage — spacious balance across 100% desktop viewport */}
       <main className="relative z-10 flex flex-1 items-center">
-        <div className="mx-auto grid w-full max-w-6xl items-center gap-8 px-6 py-2 lg:grid-cols-[1.02fr_0.98fr] lg:gap-12 lg:px-8 lg:py-2">
+        <div className="mx-auto grid w-full max-w-7xl items-center gap-10 px-6 py-4 lg:grid-cols-[1.04fr_0.96fr] lg:gap-14 lg:px-10 lg:py-4 xl:gap-16">
           {/* ============ LEFT: LANDING STORY & PREVIEW ============ */}
           <motion.section
             initial={{ opacity: 0, y: 12 }}
@@ -296,26 +298,26 @@ export default function AuthLayout({
             transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
             className="hidden flex-col justify-center lg:flex"
           >
-            <div className="mb-2.5">
+            <div className="mb-3.5">
               <Logo />
             </div>
 
-            <h1 className="text-[2.15rem] font-semibold leading-[1.04] xl:text-[2.5rem]">
+            <h1 className="text-[2.5rem] font-semibold leading-[1.04] xl:text-[3rem]">
               {headline}
             </h1>
 
-            <p className="mt-2 max-w-md text-sm leading-5 text-[color:var(--hb-muted)]">
+            <p className="mt-2.5 max-w-lg text-[15px] leading-6 text-[color:var(--hb-muted)]">
               {subtext}
             </p>
 
-            <div className="mt-3">
+            <div className="mt-4">
               <AuthPreviewCard />
             </div>
 
-            <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-[color:var(--hb-muted)]">
+            <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-[13px] text-[color:var(--hb-muted)]">
               {['Free forever', 'No credit card', 'Cross platform'].map((t) => (
-                <li key={t} className="flex items-center gap-1.5">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-[color:var(--hb-lime)]" aria-hidden="true" />
+                <li key={t} className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 text-[color:var(--hb-lime)]" aria-hidden="true" />
                   {t}
                 </li>
               ))}
@@ -327,28 +329,28 @@ export default function AuthLayout({
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4, delay: 0.04, ease: [0.16, 1, 0.3, 1] }}
-            className="mx-auto w-full max-w-[440px] lg:ml-auto lg:mr-0"
+            className="mx-auto w-full max-w-[500px] lg:ml-auto lg:mr-0"
           >
             {/* Mobile brand logo & intro */}
-            <div className="mb-4 text-center lg:hidden">
-              <div className="mb-3 flex justify-center">
+            <div className="mb-5 text-center lg:hidden">
+              <div className="mb-4 flex justify-center">
                 <Logo />
               </div>
-              <h1 className="text-2xl font-semibold leading-[1.08] sm:text-3xl">
+              <h1 className="text-3xl font-semibold leading-[1.08]">
                 {headline}
               </h1>
-              <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-[color:var(--hb-muted)]">
+              <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-[color:var(--hb-muted)]">
                 {subtext}
               </p>
             </div>
 
             <AuthTabs isSignup={isSignup} />
 
-            <div className="hb-today !rounded-[24px] p-4 sm:px-6 sm:py-4">
+            <div className="hb-today !rounded-[28px] p-5 sm:px-8 sm:py-5">
               {children}
             </div>
 
-            <p className="mt-2 flex items-center justify-center gap-1.5 text-[11px] text-[color:var(--hb-faint)]">
+            <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-[color:var(--hb-faint)]">
               <ShieldCheck className="h-3.5 w-3.5 text-[color:var(--hb-emerald)]" aria-hidden="true" />
               Your data stays yours. Always encrypted.
             </p>
