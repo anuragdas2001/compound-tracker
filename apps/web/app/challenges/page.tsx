@@ -1,5 +1,4 @@
 'use client';
-
 import { useMemo } from 'react';
 import { useSession } from 'next-auth/react';
 import { useHabits } from '@repo/query/habits/useHabits';
