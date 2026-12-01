@@ -25,8 +25,6 @@ export interface SignupFormProps {
   onGithub?: () => void;
 }
 
-const PERKS = ['Free forever', 'No card needed', '2-minute setup'];
-
 export function SignupForm({ onSubmit, onGoogle, onGithub }: SignupFormProps) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -68,23 +66,12 @@ export function SignupForm({ onSubmit, onGoogle, onGithub }: SignupFormProps) {
     <form onSubmit={handleSubmit} noValidate>
       <FormHeader title="Create your account" subtitle="Day one starts the moment you sign up." />
 
-      <div className="-mt-3 mb-6 flex flex-wrap gap-2">
-        {PERKS.map((p) => (
-          <span
-            key={p}
-            className="rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-[11px] font-semibold text-green-300"
-          >
-            {p}
-          </span>
-        ))}
-      </div>
-
       <SocialButtons onGoogle={onGoogle} onGithub={onGithub} />
       <Divider>or with email</Divider>
 
       <FormError message={formError} />
 
-      <div className="space-y-4">
+      <div className="space-y-2">
         <Field
           label="Full name"
           icon={User}
@@ -123,7 +110,7 @@ export function SignupForm({ onSubmit, onGoogle, onGithub }: SignupFormProps) {
         </div>
       </div>
 
-      <div className="mb-6 mt-5">
+      <div className="mb-3 mt-2.5">
         <Checkbox
           checked={agree}
           onChange={(v) => {
@@ -132,22 +119,22 @@ export function SignupForm({ onSubmit, onGoogle, onGithub }: SignupFormProps) {
           }}
         >
           I agree to the{' '}
-          <Link href="/terms" className="text-primary hover:underline">
+          <Link href="/terms" className="text-[#a8fe43] hover:underline">
             Terms
           </Link>{' '}
           and{' '}
-          <Link href="/privacy" className="text-primary hover:underline">
+          <Link href="/privacy" className="text-[#a8fe43] hover:underline">
             Privacy Policy
           </Link>
         </Checkbox>
-        {errors.agree && <p className="mt-1.5 px-1 text-xs text-red-400">{errors.agree}</p>}
+        {errors.agree && <p className="mt-1 px-1 text-xs text-red-400">{errors.agree}</p>}
       </div>
 
       <SubmitButton loading={loading}>Start my streak</SubmitButton>
 
-      <p className="mt-6 text-center text-sm text-white/50">
+      <p className="mt-3 text-center text-xs text-[rgba(232,255,241,0.64)]">
         Already have an account?{' '}
-        <Link href="/login" className="font-semibold text-primary transition hover:text-green-300">
+        <Link href="/login" className="font-semibold text-[#a8fe43] transition hover:text-[#b4ff3a]">
           Log in
         </Link>
       </p>

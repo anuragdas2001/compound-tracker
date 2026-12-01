@@ -55,7 +55,7 @@ export default function LoginPage() {
         <>
           Your streak
           <br />
-          is <span className="text-primary">waiting.</span>
+          is <span className="hb-streak-num">waiting.</span>
         </>
       }
       subtext="Pick up where you left off. Every day you show up makes the chain stronger."

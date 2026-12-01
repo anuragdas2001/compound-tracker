@@ -56,7 +56,7 @@ export default function SignupPage() {
         <>
           Start your streak
           <br />
-          <span className="text-primary">today.</span>
+          <span className="hb-streak-num">today.</span>
         </>
       }
       subtext="Every habit tracked here starts on day one. Yours can too."

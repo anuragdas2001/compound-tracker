@@ -65,7 +65,7 @@ export function LoginForm({ onSubmit, onGoogle, onGithub }: LoginFormProps) {
 
       <FormError message={formError} />
 
-      <div className="space-y-4">
+      <div className="space-y-2">
         <Field
           label="Email address"
           icon={Mail}
@@ -90,20 +90,20 @@ export function LoginForm({ onSubmit, onGoogle, onGithub }: LoginFormProps) {
         />
       </div>
 
-      <div className="mb-6 mt-5 flex items-center justify-between">
+      <div className="mb-3.5 mt-3 flex items-center justify-between">
         <Checkbox checked={remember} onChange={setRemember}>
           Remember me
         </Checkbox>
-        <Link href="/forgot-password" className="text-sm font-medium text-primary transition hover:text-green-300">
+        <Link href="/forgot-password" className="text-xs font-medium text-[#3ae484] transition hover:text-[#a8fe43]">
           Forgot password?
         </Link>
       </div>
 
       <SubmitButton loading={loading}>Log in</SubmitButton>
 
-      <p className="mt-6 text-center text-sm text-white/50">
-        New to Compound?{' '}
-        <Link href="/signup" className="font-semibold text-primary transition hover:text-green-300">
+      <p className="mt-3 text-center text-xs text-[rgba(232,255,241,0.64)]">
+        New to Habitly?{' '}
+        <Link href="/signup" className="font-semibold text-[#a8fe43] transition hover:text-[#b4ff3a]">
           Create an account
         </Link>
       </p>
