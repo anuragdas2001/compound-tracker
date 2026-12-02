@@ -31,8 +31,22 @@ import { useShieldUsages } from '@repo/query/gamification/useGamificationMutatio
 import { useUserSettings } from '@repo/query/users/useUserMutations';
 import { toast } from 'react-hot-toast';
 
-import { getDateValue, habitStreak, isDateCompleted } from '../../components/habits/utils';
+import {
+  baseMonday,
+  getDateValue,
+  getLogicalDate,
+  habitStreak,
+  isDateCompleted,
+  isScheduledToday,
+} from '../../components/habits/utils';
 import { getHabitIcon } from '../../components/habits/habit-icons';
+
+function formatLocalDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 const SUGGESTED_HABITS = [
   { title: 'Morning Workout', description: 'Exercise for at least 30 minutes', icon: Target },
@@ -70,8 +84,9 @@ export default function DashboardPage() {
   const [optimisticValues, setOptimisticValues] = useState<Record<string, number>>({});
 
   const activeHabits = useMemo(() => realHabits.filter((h) => !h.archived), [realHabits]);
-  const todayDate = useMemo(() => new Date(), []);
-  const todayStr = useMemo(() => todayDate.toISOString().split('T')[0] || '', [todayDate]);
+  const logicalToday = useMemo(() => getLogicalDate(new Date(), dayCutoffHour), [dayCutoffHour]);
+  const todayIndex = (logicalToday.getDay() + 6) % 7;
+  const todayStr = useMemo(() => formatLocalDateKey(logicalToday), [logicalToday]);
 
   // Level & XP calculations
   const totalXp = summary?.totalXp || 0;
@@ -84,19 +99,39 @@ export default function DashboardPage() {
   const sparksBalance = summary?.sparksBalance ?? 150;
   const shieldsAvailable = summary?.shields ?? 0;
 
-  // Computed habits with interactive status & counter support
+  // Computed habits with interactive status, schedule filtering, & counter support
   const computedHabits = activeHabits.map((h: any) => {
     const isCount = h.goal === 'count';
     const targetVal = isCount ? h.target || 1 : 1;
-    const serverVal = getDateValue(h.logs || [], todayDate, dayCutoffHour);
+    const serverVal = getDateValue(h.logs || [], logicalToday, dayCutoffHour);
     const currentVal: number = optimisticValues[h.id] !== undefined ? (optimisticValues[h.id] ?? 0) : serverVal;
     const completed = isCount ? currentVal >= targetVal : currentVal > 0;
+    const scheduled = isScheduledToday(h, todayIndex, dayCutoffHour);
+
+    let flexMet = false;
+    if (h.mode === 'flex') {
+      const monday = baseMonday(0);
+      let weekCount = 0;
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(monday);
+        d.setDate(monday.getDate() + i);
+        if (isDateCompleted(h.logs || [], d, dayCutoffHour, targetVal, h.goal || 'done')) {
+          weekCount++;
+        }
+      }
+      flexMet = weekCount >= (h.perWeek || 3);
+    }
+
+    const isDueToday = completed || (h.mode === 'flex' ? !flexMet : scheduled);
     const streak = habitStreak(h.logs || [], shieldUsages, h.id, dayCutoffHour, h);
     const progressPercent = Math.min(100, Math.round((currentVal / Math.max(1, targetVal)) * 100));
 
     return {
       ...h,
       completed,
+      scheduled,
+      flexMet,
+      isDueToday,
       currentVal,
       targetVal,
       isCount,
@@ -107,19 +142,14 @@ export default function DashboardPage() {
   });
 
   const activeCount = computedHabits.length;
-  const completedCount = computedHabits.filter((h) => h.completed).length;
-  const pendingCount = activeCount - completedCount;
-  const allDoneToday = activeCount > 0 && pendingCount === 0;
+  const dueHabits = computedHabits.filter((h) => h.isDueToday);
+  const restHabits = computedHabits.filter((h) => !h.isDueToday);
+  const dueCount = dueHabits.length;
+  const completedCount = dueHabits.filter((h) => h.completed).length;
+  const pendingCount = dueCount - completedCount;
+  const allDoneToday = dueCount > 0 && pendingCount === 0;
 
-  const totalPossible = activeCount * 7;
   const totalLogged = computedHabits.reduce((acc, h) => acc + (h.logs?.length || 0), 0);
-  const successRateNum =
-    activeCount > 0 ? Math.min(100, Math.round((totalLogged / Math.max(totalPossible, 1)) * 100)) : 0;
-  const successRate = `${successRateNum}%`;
-
-  const consistencyGrade =
-    successRateNum >= 90 ? 'A+' : successRateNum >= 80 ? 'A' : successRateNum >= 65 ? 'B+' : successRateNum >= 50 ? 'B' : activeCount > 0 ? 'C+' : '—';
-
   const maxStreak = computedHabits.length > 0 ? Math.max(...computedHabits.map((h) => h.streak)) : 0;
 
   // Toggle habit directly from dashboard
@@ -174,7 +204,7 @@ export default function DashboardPage() {
     for (const h of activeHabits) {
       for (const log of h.logs || []) {
         totalLogs++;
-        const key = new Date(log.completedAt).toISOString().split('T')[0];
+        const key = formatLocalDateKey(getLogicalDate(new Date(log.completedAt), dayCutoffHour));
         if (key) {
           daysMap.set(key, (daysMap.get(key) || 0) + 1);
         }
@@ -184,7 +214,6 @@ export default function DashboardPage() {
     const weeks = 18;
     const days = 7;
     const totalDays = weeks * days;
-    const now = new Date();
     const data: Array<Array<{ level: number; dateStr: string; count: number }>> = [];
     let activeDays = 0;
 
@@ -192,9 +221,9 @@ export default function DashboardPage() {
       const week: Array<{ level: number; dateStr: string; count: number }> = [];
       for (let d = 0; d < days; d++) {
         const dayOffset = totalDays - 1 - (w * 7 + d);
-        const targetDate = new Date(now);
+        const targetDate = new Date(logicalToday);
         targetDate.setDate(targetDate.getDate() - dayOffset);
-        const dateKey = targetDate.toISOString().split('T')[0] || '';
+        const dateKey = formatLocalDateKey(targetDate);
         const count = daysMap.get(dateKey) || 0;
 
         if (count > 0) activeDays++;
@@ -211,7 +240,7 @@ export default function DashboardPage() {
     }
 
     return { heatmapData: data, activeDaysCount: activeDays, totalCompletionsCount: totalLogs };
-  }, [activeHabits]);
+  }, [activeHabits, dayCutoffHour, logicalToday]);
 
   // Recent Badges for gamification card
   const latestMilestone = useMemo(() => {
@@ -227,34 +256,68 @@ export default function DashboardPage() {
     return { title: 'Day 1 Explorer', desc: 'Kickoff Routine', icon: Target, color: '#a8fe43', rarity: 'Starter' };
   }, [maxStreak, totalLogged]);
 
-  // Trailing 7-day completion rates + labels + circle status
+  // Trailing 7-day completion rates + labels + circle status (respecting scheduled days)
   const weekChain = useMemo(() => {
     const dayChars = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-    const now = new Date();
-    const result: Array<{ label: string; rate: number; hasCheckIn: boolean; isToday: boolean }> = [];
+    const result: Array<{
+      label: string;
+      rate: number;
+      hasCheckIn: boolean;
+      isToday: boolean;
+      scheduled: number;
+      completed: number;
+    }> = [];
 
     for (let i = 6; i >= 0; i--) {
-      const d = new Date(now);
-      d.setDate(d.getDate() - i);
+      const d = new Date(logicalToday);
+      d.setDate(logicalToday.getDate() - i);
       const isToday = i === 0;
+      const dayIdx = (d.getDay() + 6) % 7;
 
+      let scheduledOnDay = 0;
       let completedOnDay = 0;
       for (const h of activeHabits) {
+        const isScheduled =
+          h.mode === 'days' && Array.isArray(h.days) && h.days.length > 0
+            ? h.days.includes(dayIdx)
+            : true;
+        if (isScheduled) scheduledOnDay++;
         if (isDateCompleted(h.logs || [], d, dayCutoffHour, h.target || 1, h.goal || 'done')) {
           completedOnDay++;
         }
       }
 
-      const rate = activeCount > 0 ? Math.min(100, Math.round((completedOnDay / activeCount) * 100)) : 0;
+      const rate =
+        scheduledOnDay > 0 ? Math.min(100, Math.round((completedOnDay / scheduledOnDay) * 100)) : 0;
       result.push({
         label: dayChars[d.getDay()] || 'D',
         rate,
         hasCheckIn: completedOnDay > 0,
         isToday,
+        scheduled: scheduledOnDay,
+        completed: completedOnDay,
       });
     }
     return result;
-  }, [activeHabits, activeCount, dayCutoffHour]);
+  }, [activeHabits, dayCutoffHour, logicalToday]);
+
+  const weeklyScheduledTotal = weekChain.reduce((acc, d) => acc + d.scheduled, 0);
+  const weeklyCompletedTotal = weekChain.reduce((acc, d) => acc + d.completed, 0);
+  const successRateNum =
+    weeklyScheduledTotal > 0 ? Math.min(100, Math.round((weeklyCompletedTotal / weeklyScheduledTotal) * 100)) : 0;
+  const successRate = `${successRateNum}%`;
+  const consistencyGrade =
+    successRateNum >= 90
+      ? 'A+'
+      : successRateNum >= 80
+        ? 'A'
+        : successRateNum >= 65
+          ? 'B+'
+          : successRateNum >= 50
+            ? 'B'
+            : activeCount > 0
+              ? 'C+'
+              : '—';
 
   // 30-Day Goal Ring based on user's longest streak
   const GOAL_DAY = Math.min(30, maxStreak);
@@ -262,7 +325,7 @@ export default function DashboardPage() {
   const goalProgress = Math.round((GOAL_DAY / GOAL_TOTAL) * 100);
   const ringOffset = RING_CIRCUMFERENCE * (1 - goalProgress / 100);
 
-  const todayLabel = new Date()
+  const todayLabel = logicalToday
     .toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
     .toUpperCase();
 
@@ -315,7 +378,9 @@ export default function DashboardPage() {
                 ? `${pendingCount} habit${pendingCount === 1 ? '' : 's'} left today to keep your streak unbroken.`
                 : activeCount === 0
                   ? 'Pick a routine below or create your first daily habit.'
-                  : 'Every link forged today. Your streak is safe.'}
+                  : dueCount === 0
+                    ? 'Rest day across your routines — no habits scheduled today.'
+                    : 'Every link forged today. Your streak is safe.'}
             </p>
           </div>
 
@@ -391,7 +456,7 @@ export default function DashboardPage() {
                     }`}
                   >
                     <span className={allDoneToday ? 'app-gradient-text font-semibold' : ''}>
-                      {allDoneToday ? 'Streak extended' : 'Today'}
+                      {allDoneToday ? 'Streak extended' : dueCount === 0 && activeCount > 0 ? 'Rest day' : 'Today'}
                     </span>
                   </span>
                 </div>
@@ -400,17 +465,17 @@ export default function DashboardPage() {
               {/* Segmented Progress Bar */}
               <div
                 className="mt-7 grid gap-1.5"
-                style={{ gridTemplateColumns: `repeat(${Math.max(1, activeCount)}, minmax(0, 1fr))` }}
+                style={{ gridTemplateColumns: `repeat(${Math.max(1, dueCount)}, minmax(0, 1fr))` }}
                 role="progressbar"
                 aria-label="Habits completed today"
                 aria-valuemin={0}
-                aria-valuemax={activeCount}
+                aria-valuemax={dueCount}
                 aria-valuenow={completedCount}
               >
-                {activeCount === 0 ? (
-                  <div className="app-seg" data-on={false} />
+                {dueCount === 0 ? (
+                  <div className="app-seg" data-on={activeCount > 0} />
                 ) : (
-                  computedHabits.map((h, i) => (
+                  dueHabits.map((h, i) => (
                     <div key={h.id} className="app-seg" data-on={i < completedCount} />
                   ))
                 )}
@@ -427,7 +492,7 @@ export default function DashboardPage() {
                       />
                     ))}
                   </div>
-                ) : computedHabits.length === 0 ? (
+                ) : activeCount === 0 ? (
                   <div className="app-inset flex flex-col items-center justify-center py-12 px-6 text-center border-dashed">
                     <Target className="h-8 w-8 text-[var(--c-accent-text)] mb-3" />
                     <p className="font-semibold text-[var(--c-text)]">No active habits yet</p>
@@ -438,8 +503,20 @@ export default function DashboardPage() {
                       <Plus size={15} /> Create Habit
                     </Link>
                   </div>
+                ) : dueHabits.length === 0 ? (
+                  <div className="app-inset flex flex-col items-center justify-center py-10 px-6 text-center border-dashed">
+                    <Check className="h-8 w-8 text-[var(--c-accent-text)] mb-3" />
+                    <p className="font-semibold text-[var(--c-text)]">Rest day — nothing due today</p>
+                    <p className="mt-1 text-sm text-[var(--c-muted)] max-w-sm">
+                      Your {activeCount} active {activeCount === 1 ? 'habit is' : 'habits are'} scheduled for other days this week.
+                    </p>
+                    <Link href="/habits" className="app-btn app-btn-ghost mt-4 px-4 py-2 text-xs">
+                      View weekly schedule &rarr;
+                    </Link>
+                  </div>
                 ) : (
-                  computedHabits.map((habit) => (
+                  <>
+                    {dueHabits.map((habit) => (
                     <div
                       key={habit.id}
                       onClick={(e) => handleToggleHabit(e, habit)}
@@ -554,16 +631,29 @@ export default function DashboardPage() {
                         </span>
                       </div>
                     </div>
-                  ))
+                  ))}
+                    {restHabits.length > 0 && (
+                      <div className="flex items-center justify-between gap-2 px-1 pt-1 text-xs text-[var(--c-faint)]">
+                        <span>
+                          {restHabits.length} rest-day {restHabits.length === 1 ? 'habit' : 'habits'} not scheduled today
+                        </span>
+                        <Link href="/habits" className="text-[var(--c-accent-text)] hover:underline shrink-0">
+                          Full schedule &rarr;
+                        </Link>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
 
               <p className="mt-5 min-h-5 text-sm text-[var(--c-muted)]" aria-live="polite">
                 {activeCount === 0
                   ? 'Day one takes about thirty seconds.'
-                  : allDoneToday
-                    ? `All done. Every link for today is locked in.`
-                    : `Finish the last ${pendingCount === 1 ? 'habit' : `${pendingCount} habits`} to extend your streak.`}
+                  : dueCount === 0
+                    ? 'Enjoy the rest day — your active chains stay intact.'
+                    : allDoneToday
+                      ? `All done. Every link for today is locked in.`
+                      : `Finish the last ${pendingCount === 1 ? 'habit' : `${pendingCount} habits`} to extend your streak.`}
               </p>
             </div>
 
@@ -582,7 +672,7 @@ export default function DashboardPage() {
                     {consistencyGrade}
                   </p>
                   <span className="app-mono text-xs text-[var(--c-muted)]">
-                    {completedCount}/{activeCount} today
+                    {completedCount}/{dueCount} today
                   </span>
                 </div>
               </div>
