@@ -140,7 +140,7 @@ export async function sendOnboardingCompleteEmail(
   const html = getOnboardingCompleteEmailHtml(props);
   return sendEmail({
     to: props.email,
-    subject: "⚡ Welcome to Habitly — a note from the founder",
+    subject: "Welcome to Habitly — A note from the founder",
     html,
   });
 }
@@ -166,26 +166,12 @@ export async function sendOnboardingAbandonedEmail({
  */
 export async function sendPaymentReceiptEmail({
   email,
-  name,
-  plan,
-  amount,
-  orderId,
-  paymentId,
-  bonusSparks,
-  dashboardUrl,
+  ...receiptProps
 }: PaymentReceiptEmailProps & { email: string }): Promise<SendEmailResult> {
-  const html = getPaymentReceiptEmailHtml({
-    name,
-    plan,
-    amount,
-    orderId,
-    paymentId,
-    bonusSparks,
-    dashboardUrl,
-  });
+  const html = getPaymentReceiptEmailHtml(receiptProps);
   return sendEmail({
     to: email,
-    subject: `💎 Payment Confirmed — Welcome to Habitly ${plan}!`,
+    subject: `Payment Confirmed — Habitly ${receiptProps.plan} Plan`,
     html,
   });
 }
@@ -208,7 +194,7 @@ export async function sendStreakWarningEmail({
   });
   return sendEmail({
     to: email,
-    subject: `🔥 Streak at Risk: Don't break your ${habitTitle} streak!`,
+    subject: `Streak at Risk: ${habitTitle} (${currentStreak}-day streak)`,
     html,
   });
 }
@@ -225,7 +211,7 @@ export async function sendWeeklyDigestEmail({
   const html = getWeeklyDigestEmailHtml({ name, stats, appUrl });
   return sendEmail({
     to: email,
-    subject: "📊 Your Habitly Weekly Compounding Digest",
+    subject: "Your Habitly Weekly Compounding Digest",
     html,
   });
 }

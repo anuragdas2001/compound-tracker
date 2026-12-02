@@ -220,14 +220,44 @@ model Payment {
   razorpayPaymentId String?
   razorpaySignature String?
 
-  amount            Int      // In paise or currency unit
+  amount            Int      // Final payable amount in minor units (after discount + tax)
   currency          String   @default("INR")
   plan              Plan
   interval          String?  // "monthly", "yearly", "lifetime"
   status            String   @default("created") // "created", "captured", "failed"
+  couponCode        String?
+  subtotalAmount    Int?     // Pre-discount amount in currency minor units
+  discountAmount    Int?     // Coupon discount in currency minor units
+  taxableAmount     Int?     // Net taxable amount in currency minor units
+  taxAmount         Int?     // Tax amount in currency minor units
+  taxRate           Float?   // Percentage e.g. 18, 20, 0
+  taxType           String?  // e.g. "CGST+SGST", "IGST", "VAT", "GST", "SALES_TAX", "ZERO_RATED"
+  taxJurisdiction   String?  // Human-readable jurisdiction & governing regime
+  billingCountry    String?
+  billingState      String?
+  taxId             String?  // Buyer GSTIN / VAT ID / ABN if supplied
+  metadata          Json?    // Breakdown metadata (cgst, sgst, igst, sacCode, governingLaw, reverseCharge)
 
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
+}
+
+model Coupon {
+  id              String    @id @default(auto()) @map("_id") @db.ObjectId
+  code            String    @unique
+  description     String?
+  discountType    String    // "PERCENTAGE" | "FIXED_USD"
+  discountValue   Float
+  applicablePlans String[]
+  razorpayOfferId String?   // Optional linked Razorpay Dashboard offer_... ID
+  maxUses         Int?
+  usedCount       Int       @default(0)
+  minUsdAmount    Float?
+  expiresAt       DateTime?
+  isActive        Boolean   @default(true)
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 }
 
 model UserAchievement {

@@ -17,6 +17,42 @@ import {
   Check
 } from 'lucide-react';
 
+import {
+  FALLBACK_USD_RATES,
+  PaymentCurrencyCode,
+  buildRazorpayDisplayConfig,
+} from '@/lib/payment-currencies';
+import {
+  AppliedDiscountInput,
+  calculatePricingBreakdown,
+  detectDefaultBillingRegion,
+  resolveTaxProfile,
+} from '@/lib/tax-compliance';
+import { BUILTIN_PROMO_COUPONS } from '@/lib/promo-catalog';
+import {
+  PlanCheckoutPopup,
+  PlanPopupTarget,
+  PopupCurrency,
+} from '@/components/pricing/plan-checkout-popup';
+
+interface RazorpaySuccessResponse {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}
+
+interface RazorpayFailureResponse {
+  error?: { description?: string };
+}
+
+interface RazorpayInstance {
+  open: () => void;
+  on: (event: string, cb: (res: RazorpayFailureResponse) => void) => void;
+}
+
+type RazorpayConstructor = new (options: Record<string, unknown>) => RazorpayInstance;
+type WindowWithRazorpay = Window & { Razorpay?: RazorpayConstructor };
+
 const fontDisplay = { fontFamily: "var(--font-display), ui-sans-serif, system-ui, sans-serif", letterSpacing: "-0.025em" };
 const fontMono = { fontFamily: "var(--font-mono), ui-monospace, monospace" };
 
@@ -27,7 +63,9 @@ const PRICING_TIERS = [
     desc: 'Perfect for building your first consistent routine.',
     monthlyPrice: 0,
     yearlyPrice: 0,
-    priceLabel: '₹0',
+    strikeMonthlyPrice: 0,
+    strikeYearlyPrice: 0,
+    priceLabel: '$0',
     icon: Zap,
     color: '#9CA3AF',
     features: [
@@ -44,9 +82,13 @@ const PRICING_TIERS = [
     id: 'PRO',
     name: 'Pro',
     desc: 'Unlock the full potential of your self-improvement journey.',
-    monthlyPrice: 599,
-    yearlyPrice: 416, // ₹4,999/year (~₹416/mo)
-    yearlyTotal: 4999,
+    strikeMonthlyPrice: 15,
+    monthlyPrice: 9,
+    strikeYearlyPrice: 9,
+    yearlyPrice: 6, // $72/year ($6/mo)
+    strikeYearlyTotal: 108,
+    yearlyTotal: 72,
+    discountBadge: 'Save 40%',
     icon: Sparkles,
     color: 'var(--c-primary)',
     features: [
@@ -64,8 +106,10 @@ const PRICING_TIERS = [
     id: 'ELITE',
     name: 'Elite',
     desc: 'For the highly dedicated. Pay once, own it forever.',
-    monthlyPrice: 14999,
-    yearlyPrice: 14999,
+    strikePrice: 199,
+    monthlyPrice: 99,
+    yearlyPrice: 99,
+    discountBadge: '50% OFF',
     isLifetime: true,
     icon: Crown,
     color: '#F59E0B',
@@ -85,7 +129,7 @@ const PRICING_TIERS = [
 const FAQS = [
   {
     q: 'How does the Razorpay checkout work?',
-    a: 'Razorpay provides instant payment support for UPI (Google Pay, PhonePe, Paytm), credit/debit cards, netbanking, and EMI with bank-grade 256-bit encryption.'
+    a: 'Razorpay provides instant payment support for UPI (Google Pay, PhonePe, Paytm), credit/debit cards, netbanking, EMI, and active Razorpay Checkout offers with bank-grade 256-bit encryption.'
   },
   {
     q: 'Can I change my plan later?',
@@ -103,7 +147,7 @@ const FAQS = [
 
 function loadRazorpayScript(): Promise<boolean> {
   return new Promise((resolve) => {
-    if (typeof window !== 'undefined' && (window as any).Razorpay) {
+    if (typeof window !== 'undefined' && (window as WindowWithRazorpay).Razorpay) {
       return resolve(true);
     }
     const script = document.createElement('script');
@@ -118,32 +162,153 @@ function loadRazorpayScript(): Promise<boolean> {
 export default function PricingPage() {
   const [isYearly, setIsYearly] = useState(true);
   const [loadingTier, setLoadingTier] = useState<string | null>(null);
+  const [popupTarget, setPopupTarget] = useState<PlanPopupTarget | null>(null);
+  const [currency, setCurrency] = useState<PopupCurrency>('INR');
+  const [rates, setRates] = useState<Record<PaymentCurrencyCode, number>>(FALLBACK_USD_RATES);
+  const [ratesLoaded, setRatesLoaded] = useState(false);
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<AppliedDiscountInput | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [validatingCoupon, setValidatingCoupon] = useState(false);
+  const [gatewayOpen, setGatewayOpen] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const { data: session, update: updateSession } = useSession();
   const router = useRouter();
 
-  const currentPlan = (session?.user as any)?.plan || 'STARTER';
+  const currentPlan = (session?.user as { plan?: string } | undefined)?.plan || 'STARTER';
 
-  const handleCheckout = async (planId: 'PRO' | 'ELITE') => {
+  const openPlanPopup = (planId: 'PRO' | 'ELITE') => {
     if (!session?.user) {
       toast.error('Please sign in to upgrade your plan.');
       router.push(`/login?callbackUrl=${encodeURIComponent('/pricing')}`);
       return;
     }
 
-    const interval = planId === 'ELITE' ? 'lifetime' : (isYearly ? 'yearly' : 'monthly');
+    const interval: PlanPopupTarget['interval'] =
+      planId === 'ELITE' ? 'lifetime' : isYearly ? 'yearly' : 'monthly';
+    const usdPrice = planId === 'ELITE' ? 99 : isYearly ? 72 : 9;
+    const listUsdPrice = planId === 'ELITE' ? 199 : isYearly ? 108 : 15;
+    const planLabel =
+      planId === 'ELITE'
+        ? 'Elite (Lifetime)'
+        : isYearly
+          ? 'Pro (Annual)'
+          : 'Pro (Monthly)';
+
+    const detected = detectDefaultBillingRegion();
+    const defaultCoupon = BUILTIN_PROMO_COUPONS.LAUNCH20 ?? null;
+    setCurrency(detected.currency === 'INR' ? 'INR' : 'USD');
+    setAppliedCoupon(defaultCoupon);
+    setCouponInput(defaultCoupon?.code || '');
+    setCouponError(null);
+    setCheckoutError(null);
+    setGatewayOpen(false);
+    setPopupTarget({ planId, planLabel, interval, usdPrice, listUsdPrice });
+
+    if (!ratesLoaded) {
+      fetch('/api/payments/rates')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((payload) => {
+          if (payload?.rates) {
+            setRates(payload.rates);
+            setRatesLoaded(true);
+          }
+        })
+        .catch(() => {
+          // Retain fallback rates cleanly
+        });
+    }
+  };
+
+  const handleApplyCoupon = async (codeOverride?: string) => {
+    if (!popupTarget) return;
+    const candidate = (codeOverride ?? couponInput).trim().toUpperCase();
+    if (!candidate) {
+      setCouponError('Enter a coupon code.');
+      return;
+    }
+
+    setValidatingCoupon(true);
+    setCouponError(null);
+    try {
+      const res = await fetch('/api/payments/validate-coupon', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: candidate,
+          plan: popupTarget.planId,
+          interval: popupTarget.interval,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.valid) {
+        setCouponError(data.error || 'Invalid coupon code.');
+        setValidatingCoupon(false);
+        return;
+      }
+      setCouponInput(candidate);
+      setAppliedCoupon(data.coupon);
+      setCheckoutError(null);
+      toast.success(`Coupon ${data.coupon.code} applied!`);
+    } catch {
+      setCouponError('Could not validate coupon. Please try again.');
+    } finally {
+      setValidatingCoupon(false);
+    }
+  };
+
+  const billingCountry = currency === 'INR' ? 'IN' : 'ROW';
+  const billingState = currency === 'INR' ? '29' : 'EXPORT';
+  const popupBreakdown = popupTarget
+    ? calculatePricingBreakdown({
+        baseUsdPrice: popupTarget.usdPrice,
+        listUsdPrice: popupTarget.listUsdPrice,
+        currency,
+        rates,
+        coupon: appliedCoupon,
+        taxProfile: resolveTaxProfile({
+          countryCode: billingCountry,
+          stateCode: billingState,
+        }),
+      })
+    : null;
+
+  const handleProceedToPay = async () => {
+    if (!popupTarget) return;
+
+    const { planId, interval } = popupTarget;
     setLoadingTier(planId);
+    setCheckoutError(null);
 
     try {
       const orderRes = await fetch('/api/payments/create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ plan: planId, interval }),
+        body: JSON.stringify({
+          plan: planId,
+          interval,
+          currency,
+          couponCode: appliedCoupon?.code || undefined,
+          billingCountry,
+          billingState,
+        }),
       });
 
       const orderData = await orderRes.json();
 
       if (!orderRes.ok) {
-        toast.error(orderData.error || 'Failed to create order.');
+        const msg = orderData.error || 'Failed to create order.';
+        setCheckoutError(msg);
+        toast.error(msg);
+        setLoadingTier(null);
+        return;
+      }
+
+      if (orderData.freeActivation) {
+        setPopupTarget(null);
+        toast.success(`🎉 ${orderData.message || 'Upgraded successfully!'}`);
+        await updateSession();
+        router.push('/dashboard?upgraded=true');
         setLoadingTier(null);
         return;
       }
@@ -151,7 +316,7 @@ export default function PricingPage() {
       // If in Dev / Mock mode without real Razorpay keys
       if (orderData.simulated) {
         toast.loading('Simulating payment confirmation...', { duration: 1500 });
-        
+
         const verifyRes = await fetch('/api/payments/verify', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -165,40 +330,50 @@ export default function PricingPage() {
         const verifyData = await verifyRes.json();
 
         if (verifyRes.ok) {
+          setPopupTarget(null);
           toast.success(`🎉 ${verifyData.message || 'Upgraded successfully!'}`);
           await updateSession();
           router.push('/dashboard?upgraded=true');
         } else {
-          toast.error(verifyData.error || 'Verification failed.');
+          const msg = verifyData.error || 'Verification failed.';
+          setCheckoutError(msg);
+          toast.error(msg);
         }
         setLoadingTier(null);
         return;
       }
 
-      // Real Razorpay Checkout flow
+      // Launch native Razorpay Checkout
       const scriptLoaded = await loadRazorpayScript();
-      if (!scriptLoaded) {
-        toast.error('Could not load Razorpay payment gateway. Please check your internet connection.');
+      const RazorpayCtor = (window as WindowWithRazorpay).Razorpay;
+      if (!scriptLoaded || !RazorpayCtor) {
+        const msg = 'Could not load Razorpay payment gateway. Please check your internet connection.';
+        setCheckoutError(msg);
+        toast.error(msg);
         setLoadingTier(null);
         return;
       }
 
-      const options = {
+      const displayConfig = buildRazorpayDisplayConfig(currency);
+
+      const options: Record<string, unknown> = {
         key: orderData.keyId,
         amount: orderData.amount,
-        currency: orderData.currency || 'INR',
+        currency: orderData.currency || currency,
         name: 'Habitly',
         description: `Upgrade to ${orderData.planName}`,
         order_id: orderData.orderId,
+        ...(orderData.offerId ? { offer_id: orderData.offerId } : {}),
         prefill: {
           name: orderData.user?.name || '',
           email: orderData.user?.email || '',
         },
+        config: displayConfig,
         theme: {
           color: '#a8fe43',
           backdrop_color: 'rgba(12, 13, 17, 0.9)',
         },
-        handler: async function (response: any) {
+        handler: async function (response: RazorpaySuccessResponse) {
           try {
             const verifyRes = await fetch('/api/payments/verify', {
               method: 'POST',
@@ -213,13 +388,20 @@ export default function PricingPage() {
             const verifyData = await verifyRes.json();
 
             if (verifyRes.ok) {
+              setGatewayOpen(false);
+              setPopupTarget(null);
               toast.success(`🎉 ${verifyData.message || 'Payment successful!'}`);
               await updateSession();
               router.push('/dashboard?upgraded=true');
             } else {
-              toast.error(verifyData.error || 'Payment verification failed.');
+              const msg = verifyData.error || 'Payment verification failed.';
+              setGatewayOpen(false);
+              setCheckoutError(msg);
+              toast.error(msg);
             }
           } catch {
+            setGatewayOpen(false);
+            setCheckoutError('Error verifying payment.');
             toast.error('Error verifying payment.');
           } finally {
             setLoadingTier(null);
@@ -227,18 +409,25 @@ export default function PricingPage() {
         },
         modal: {
           ondismiss: function () {
+            setGatewayOpen(false);
             setLoadingTier(null);
           },
         },
       };
 
-      const rzp = new (window as any).Razorpay(options);
-      rzp.on('payment.failed', function (response: any) {
-        toast.error(`Payment failed: ${response.error.description}`);
+      const rzp = new RazorpayCtor(options);
+      rzp.on('payment.failed', function (response: RazorpayFailureResponse) {
+        const desc = response.error?.description || 'Transaction unsuccessful';
+        setGatewayOpen(false);
+        setCheckoutError(`Payment failed: ${desc}`);
+        toast.error(`Payment failed: ${desc}`);
         setLoadingTier(null);
       });
+      setGatewayOpen(true);
       rzp.open();
     } catch {
+      setGatewayOpen(false);
+      setCheckoutError('Network error while launching checkout.');
       toast.error('Network error while launching checkout.');
       setLoadingTier(null);
     }
@@ -274,7 +463,7 @@ export default function PricingPage() {
             </button>
             <span className={`text-sm font-semibold flex items-center gap-2 transition-colors duration-300 ${isYearly ? 'text-[var(--c-text)]' : 'text-[var(--c-muted)]'}`}>
               Yearly
-              <span className="bg-[#10B981]/20 text-[#10B981] text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full font-bold border border-[#10B981]/30 animate-pulse">Save 30%</span>
+              <span className="bg-[#3ae484]/15 text-[var(--c-accent-text)] text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-full font-bold border border-[#3ae484]/30">Save 33%</span>
             </span>
           </div>
         </div>
@@ -320,30 +509,76 @@ export default function PricingPage() {
                   </div>
                   <p className="text-sm text-[var(--c-muted)] font-medium h-10">{tier.desc}</p>
                   
-                  <div className="mt-6 mb-8 flex items-end gap-1">
+                  <div className="mt-6 mb-3 flex flex-wrap items-baseline gap-2.5">
+                    {tier.id !== 'STARTER' && (
+                      <span
+                        className="text-xl sm:text-2xl font-medium text-[var(--c-faint)] line-through decoration-[var(--c-faint)] decoration-2"
+                        style={fontMono}
+                        aria-label="Original price"
+                      >
+                        ${(tier.isLifetime
+                          ? tier.strikePrice
+                          : isYearly
+                            ? tier.strikeYearlyPrice
+                            : tier.strikeMonthlyPrice
+                        )?.toLocaleString()}
+                      </span>
+                    )}
                     <span className="text-4xl sm:text-5xl font-bold text-[var(--c-text)] tracking-tight" style={fontMono}>
                       {tier.id === 'STARTER' 
-                        ? '₹0' 
+                        ? '$0' 
                         : tier.isLifetime 
-                          ? `₹${tier.monthlyPrice.toLocaleString()}` 
-                          : `₹${(isYearly ? tier.yearlyPrice : tier.monthlyPrice).toLocaleString()}`
+                          ? `$${tier.monthlyPrice.toLocaleString()}` 
+                          : `$${(isYearly ? tier.yearlyPrice : tier.monthlyPrice).toLocaleString()}`
                       }
                     </span>
                     {!tier.isLifetime && tier.id !== 'STARTER' && (
                       <span className="text-[var(--c-muted)] font-medium mb-1">/mo</span>
                     )}
+                    {tier.discountBadge && (
+                      <span
+                        className={`app-mono ml-auto rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
+                          isElite
+                            ? 'border-amber-400/35 bg-amber-400/12 text-amber-400'
+                            : 'border-[#3ae484]/35 bg-[#3ae484]/12 text-[var(--c-accent-text)]'
+                        }`}
+                      >
+                        {isElite ? tier.discountBadge : isYearly ? 'Save 33%' : tier.discountBadge}
+                      </span>
+                    )}
                   </div>
                   
                   {/* Billing subtitle */}
-                  <div className="h-4 mb-6">
+                  <div className="min-h-5 mb-6">
+                    {tier.id === 'STARTER' && (
+                      <p className="text-xs text-[var(--c-muted)] font-medium">Free forever &bull; No credit card required</p>
+                    )}
                     {isYearly && isPro && (
-                      <p className="text-xs app-gradient-text font-semibold">Billed annually (₹{tier.yearlyTotal?.toLocaleString()}/year)</p>
+                      <p className="text-xs text-[var(--c-accent-text)] font-semibold">
+                        Billed annually (
+                        <span className="line-through text-[var(--c-faint)] mr-1 font-normal">
+                          ${tier.strikeYearlyTotal?.toLocaleString()}
+                        </span>
+                        ${tier.yearlyTotal?.toLocaleString()}/year)
+                      </p>
                     )}
                     {!isYearly && isPro && (
-                      <p className="text-xs text-[var(--c-muted)] font-medium">Billed monthly</p>
+                      <p className="text-xs text-[var(--c-muted)] font-medium">
+                        Billed monthly (
+                        <span className="line-through text-[var(--c-faint)] mr-1">
+                          ${tier.strikeMonthlyPrice?.toLocaleString()}
+                        </span>
+                        ${tier.monthlyPrice.toLocaleString()}/month)
+                      </p>
                     )}
                     {isElite && (
-                      <p className="text-xs text-[#F59E0B] font-semibold">Pay once • Lifetime ownership</p>
+                      <p className="text-xs text-[#F59E0B] font-semibold">
+                        Pay once (
+                        <span className="line-through text-[var(--c-faint)] mr-1 font-normal">
+                          ${tier.strikePrice?.toLocaleString()}
+                        </span>
+                        ${tier.monthlyPrice.toLocaleString()}) &bull; Lifetime ownership
+                      </p>
                     )}
                   </div>
 
@@ -358,7 +593,7 @@ export default function PricingPage() {
                     </Link>
                   ) : (
                     <button
-                      onClick={() => handleCheckout(tier.id as 'PRO' | 'ELITE')}
+                      onClick={() => openPlanPopup(tier.id as 'PRO' | 'ELITE')}
                       disabled={isCurrent || isLoading}
                       className={`app-btn w-full py-3.5 text-[15px] group ${
                         isCurrent 
@@ -451,6 +686,41 @@ export default function PricingPage() {
         </div>
 
       </div>
+
+      <PlanCheckoutPopup
+        target={popupTarget}
+        currency={currency}
+        rates={rates}
+        couponInput={couponInput}
+        appliedCouponCode={appliedCoupon?.code || null}
+        couponError={couponError}
+        validatingCoupon={validatingCoupon}
+        breakdown={popupBreakdown}
+        submitting={loadingTier !== null}
+        gatewayOpen={gatewayOpen}
+        errorMessage={checkoutError}
+        onSelectCurrency={(next) => {
+          setCurrency(next);
+          setCheckoutError(null);
+        }}
+        onChangeCouponInput={(val) => {
+          setCouponInput(val);
+          setCouponError(null);
+        }}
+        onApplyCoupon={handleApplyCoupon}
+        onRemoveCoupon={() => {
+          setAppliedCoupon(null);
+          setCouponInput('');
+          setCouponError(null);
+        }}
+        onProceedToPay={handleProceedToPay}
+        onClose={() => {
+          if (loadingTier === null) {
+            setPopupTarget(null);
+            setCheckoutError(null);
+          }
+        }}
+      />
     </main>
   );
 }
